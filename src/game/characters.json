@@ -1,0 +1,81 @@
+{
+  "title": "Os Irmãos Aventureiros",
+  "version": "1.0.0",
+  "assets": {
+    "keyArtUrl": "/assets/aistudio/1798057115446_ed0fb01e.jpg",
+    "conceptSheetUrl": "/assets/aistudio/Main_1x__1__6e5c11e9.png"
+  },
+  "consistencyRules": {
+    "relativeHeight": "Ryan é sempre mais alto (escala 1.00) e João é mais baixo (escala 0.87).",
+    "lighting": "Luz solar quente da estufa com realce dourado no Ryan e brilho verde esmeralda no João.",
+    "silhouette": "Ryan identificado pela mochila de explorador, colete marrom e lupa dourada; João pela bandoleira de gizes coloridos, camisa respingada de tinta e giz mágico verde."
+  },
+  "characters": {
+    "ryan": {
+      "id": "ryan",
+      "name": "Ryan",
+      "role": "O Explorador · irmão mais velho",
+      "color": "#c9242c",
+      "accentColor": "#facc15",
+      "shirtColor": "#c9242c",
+      "vestColor": "#7c4a2d",
+      "hairColor": "#462a18",
+      "pantsColor": "#28323e",
+      "heightScale": 1.0,
+      "powerName": "Olho de Aventureiro",
+      "powerShort": "Lupa",
+      "powerDesc": "Revela pistas e passagens secretas",
+      "powerGameplayDesc": "Revela pistas secretas, destaca tomates e atrai sementes douradas com a lupa.",
+      "stats": {
+        "smarts": 5,
+        "speed": 4,
+        "creativity": 3
+      },
+      "portrait": {
+        "size": "500% auto",
+        "position": "36% 33%"
+      },
+      "bible": {
+        "outfit": "Camiseta vermelha, colete marrom com bolsos, calça cargo escura, joelheiras e botas marrons.",
+        "accessories": "Mochila com rolo de corda e mosquetão, luvas sem dedos e lupa dourada de lente azul.",
+        "hair": "Castanho escuro curto, levemente repicado e penteado para a frente."
+      },
+      "handlingBonus": 1.12,
+      "turboBonus": 1.0,
+      "seedMagnetBonus": 1.4
+    },
+    "joao": {
+      "id": "joao",
+      "name": "João",
+      "role": "O Artista · irmão caçula",
+      "color": "#1f8f45",
+      "accentColor": "#4ade80",
+      "shirtColor": "#dce2dc",
+      "vestColor": "#b8c7b9",
+      "hairColor": "#362015",
+      "pantsColor": "#315b8c",
+      "heightScale": 0.87,
+      "powerName": "Giz Mágico",
+      "powerShort": "Giz",
+      "powerDesc": "Tudo o que desenha vira realidade",
+      "powerGameplayDesc": "Desenha pontes e escadas sólidas de giz verde que dão salto e turbo.",
+      "stats": {
+        "smarts": 4,
+        "speed": 4,
+        "creativity": 5
+      },
+      "portrait": {
+        "size": "500% auto",
+        "position": "64% 42%"
+      },
+      "bible": {
+        "outfit": "Camisa clara respingada de tinta, jeans azul com manchas coloridas e tênis multicoloridos.",
+        "accessories": "Bandoleira no peito com gizes coloridos, bolsa tiracolo de couro e giz mágico verde brilhante.",
+        "hair": "Castanho escuro ondulado e volumoso com risca suave lateral."
+      },
+      "handlingBonus": 1.0,
+      "turboBonus": 1.15,
+      "seedMagnetBonus": 1.0
+    }
+  }
+}

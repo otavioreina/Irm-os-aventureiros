@@ -1,0 +1,6 @@
+{
+  "name": "Mini Estufa",
+  "description": "Corrida 3D de carrinhos RC em uma estufa gigante com rampas, poças d'água, tomates rolantes e pontes de madeira.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
