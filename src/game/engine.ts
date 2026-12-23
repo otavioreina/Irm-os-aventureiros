@@ -600,6 +600,31 @@ export class GreenhouseGameEngine {
     this.emitHud();
   }
 
+  public launchRace(opts: {
+    mode: GameMode;
+    trackId: TrackId;
+    vehicleId: VehicleId;
+    characterId: CharacterId;
+  }): void {
+    const trackChanged = opts.trackId !== this.trackId;
+    this.mode = opts.mode;
+    this.trackId = opts.trackId;
+    this.vehicleId = opts.vehicleId;
+    this.characterId = opts.characterId;
+    this.saveData.lastTrack = opts.trackId;
+    this.saveData.lastVehicle = opts.vehicleId;
+    this.saveData.lastCharacter = opts.characterId;
+    persistSaveData(this.saveData);
+    if (trackChanged) {
+      this.scene.remove(this.track.group);
+      this.track.dispose();
+      this.track = buildGreenhouseTrack(opts.trackId, this.textures);
+      this.scene.add(this.track.group);
+      this.rebuildTomatoRings();
+    }
+    this.startRace();
+  }
+
   public startRace(): void {
     this.sound.unlock();
     this.resetCollectibles();
@@ -1307,8 +1332,10 @@ export class GreenhouseGameEngine {
     }
     this.camera.lookAt(this._camSmoothLook);
 
-    // Subtle speed-based FOV widening for exhilarating sense of speed!
-    const targetFov = 58 + THREE.MathUtils.clamp((p.speed / 30) * 14, 0, 14) + (p.isBoosting ? 7 : 0);
+    // Subtle speed-based FOV widening + portrait aspect compensation for mobile phones
+    const aspectBonus = this.camera.aspect < 1 ? Math.min(24, (1 - this.camera.aspect) * 40) : 0;
+    const targetFov =
+      58 + aspectBonus + THREE.MathUtils.clamp((p.speed / 30) * 14, 0, 14) + (p.isBoosting ? 7 : 0);
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
     this.camera.updateProjectionMatrix();
 

@@ -371,12 +371,10 @@ export class AdventureGameEngine {
     this.scene.background = new THREE.Color(0xcde3c4);
     this.scene.fog = new THREE.FogExp2(0xcde3c4, 0.011);
 
-    this.camera = new THREE.PerspectiveCamera(
-      52,
-      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.2,
-      260,
-    );
+    const initAspect =
+      (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
+    const initFov = initAspect < 1 ? Math.min(78, 52 + (1 - initAspect) * 42) : 52;
+    this.camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.2, 260);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -881,7 +879,9 @@ export class AdventureGameEngine {
     if (this.disposed) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 1 ? Math.min(78, 52 + (1 - aspect) * 42) : 52;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   };

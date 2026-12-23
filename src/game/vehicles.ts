@@ -578,17 +578,29 @@ export function createRcVehicle(
     bed.receiveShadow = true;
     bodyGroup.add(bed);
 
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.42, 0.86), paintMat);
-    cab.position.set(0, 0.72, -0.2);
-    cab.castShadow = true;
-    bodyGroup.add(cab);
+    // Open-top cockpit tub & tilted front windshield so Ryan/João never clip through the roof!
+    const cabBase = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.24, 0.86), paintMat);
+    cabBase.position.set(0, 0.61, -0.2);
+    cabBase.castShadow = true;
+    bodyGroup.add(cabBase);
 
-    const cabGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(1.01, 0.26, 0.72),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.12, metalness: 0.75 }),
+    const windshield = new THREE.Mesh(
+      new THREE.BoxGeometry(0.96, 0.28, 0.05),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd9f2ff,
+        transparent: true,
+        opacity: 0.45,
+        roughness: 0.08,
+        metalness: 0.12,
+      }),
     );
-    cabGlass.position.set(0, 0.74, -0.21);
-    bodyGroup.add(cabGlass);
+    windshield.position.set(0, 0.82, -0.58);
+    windshield.rotation.x = -0.32;
+    bodyGroup.add(windshield);
+
+    const windFrame = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.07), chromeMat);
+    windFrame.position.set(0, 0.96, -0.53);
+    bodyGroup.add(windFrame);
 
     // Cargo bed inset + bonus miniature tomato payload!
     const bedFloor = new THREE.Mesh(
@@ -631,8 +643,8 @@ export function createRcVehicle(
     const driver = characterId
       ? makeBrotherDriver(characterId)
       : makeDriver(driverCapOverride ?? 0x2563eb, 0xf8fafc, true);
-    driver.scale.setScalar(characterId ? 0.78 : 0.65);
-    driver.position.set(characterId ? -0.18 : -0.2, characterId ? 0.68 : 0.52, -0.2);
+    driver.scale.setScalar(characterId ? 0.92 : 0.78);
+    driver.position.set(0, 0.56, -0.14);
     bodyGroup.add(driver);
     driverHead = driver.userData.headPivot as THREE.Group;
     powerProp = (driver.userData.powerProp as THREE.Group | null) ?? null;
