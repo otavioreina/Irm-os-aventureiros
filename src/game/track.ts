@@ -106,33 +106,68 @@ function getTrackDefinition(id: TrackId): { points: THREE.Vector3[]; zones: Surf
     return { points, zones };
   }
 
-  // 'jardim' — faster elevated greenhouse course with twin ramps, longer bridges, and wide mud drift
+  if (id === 'jardim') {
+    // 'jardim' — faster elevated greenhouse course with twin ramps, longer bridges, and wide mud drift
+    const points = [
+      new THREE.Vector3(0, 0.3, 0),
+      new THREE.Vector3(0, 0.3, -48),
+      new THREE.Vector3(-24, 1.4, -92),
+      new THREE.Vector3(-70, 2.9, -112),
+      new THREE.Vector3(-114, 2.2, -82),
+      new THREE.Vector3(-124, 0.35, -30),
+      new THREE.Vector3(-102, 0.25, 22),
+      new THREE.Vector3(-112, 1.2, 74),
+      new THREE.Vector3(-76, 2.8, 114),
+      new THREE.Vector3(-26, 2.1, 108),
+      new THREE.Vector3(16, 0.5, 76),
+      new THREE.Vector3(14, 0.3, 36),
+    ];
+    const zones: SurfaceZone[] = [
+      { startU: 0.0, endU: 0.1, surface: 'wood', width: 8.4 },
+      { startU: 0.1, endU: 0.145, surface: 'ramp', width: 7.4, rampHeight: 2.5 },
+      { startU: 0.145, endU: 0.29, surface: 'bridge', width: 6.2 },
+      { startU: 0.29, endU: 0.34, surface: 'boost', width: 8.4 },
+      { startU: 0.34, endU: 0.44, surface: 'water', width: 8.6, waterSide: 'full' },
+      { startU: 0.44, endU: 0.59, surface: 'mud', width: 9.2 },
+      { startU: 0.59, endU: 0.635, surface: 'ramp', width: 7.4, rampHeight: 2.4 },
+      { startU: 0.635, endU: 0.77, surface: 'bridge', width: 6.2 },
+      { startU: 0.77, endU: 0.85, surface: 'water', width: 8.4, waterSide: 'right' },
+      { startU: 0.85, endU: 0.895, surface: 'boost', width: 8.4 },
+      { startU: 0.895, endU: 1.0, surface: 'wood', width: 8.4 },
+    ];
+    return { points, zones };
+  }
+
+  // 'orquidario' — grand sunset championship circuit with triple jump ramps, sweeping double bridges & boosts
   const points = [
     new THREE.Vector3(0, 0.3, 0),
-    new THREE.Vector3(0, 0.3, -48),
-    new THREE.Vector3(-24, 1.4, -92),
-    new THREE.Vector3(-70, 2.9, -112),
-    new THREE.Vector3(-114, 2.2, -82),
-    new THREE.Vector3(-124, 0.35, -30),
-    new THREE.Vector3(-102, 0.25, 22),
-    new THREE.Vector3(-112, 1.2, 74),
-    new THREE.Vector3(-76, 2.8, 114),
-    new THREE.Vector3(-26, 2.1, 108),
-    new THREE.Vector3(16, 0.5, 76),
-    new THREE.Vector3(14, 0.3, 36),
+    new THREE.Vector3(0, 0.3, -52),
+    new THREE.Vector3(28, 1.8, -104),
+    new THREE.Vector3(86, 3.2, -124),
+    new THREE.Vector3(136, 1.9, -86),
+    new THREE.Vector3(124, 0.3, -24),
+    new THREE.Vector3(82, 0.25, 10),
+    new THREE.Vector3(114, 1.5, 58),
+    new THREE.Vector3(130, 3.1, 108),
+    new THREE.Vector3(78, 2.4, 134),
+    new THREE.Vector3(22, 0.8, 106),
+    new THREE.Vector3(-12, 0.3, 60),
+    new THREE.Vector3(-8, 0.3, 28),
   ];
   const zones: SurfaceZone[] = [
-    { startU: 0.0, endU: 0.1, surface: 'wood', width: 8.4 },
-    { startU: 0.1, endU: 0.145, surface: 'ramp', width: 7.4, rampHeight: 2.5 },
-    { startU: 0.145, endU: 0.29, surface: 'bridge', width: 6.2 },
-    { startU: 0.29, endU: 0.34, surface: 'boost', width: 8.4 },
-    { startU: 0.34, endU: 0.44, surface: 'water', width: 8.6, waterSide: 'full' },
-    { startU: 0.44, endU: 0.59, surface: 'mud', width: 9.2 },
-    { startU: 0.59, endU: 0.635, surface: 'ramp', width: 7.4, rampHeight: 2.4 },
-    { startU: 0.635, endU: 0.77, surface: 'bridge', width: 6.2 },
-    { startU: 0.77, endU: 0.85, surface: 'water', width: 8.4, waterSide: 'right' },
-    { startU: 0.85, endU: 0.895, surface: 'boost', width: 8.4 },
-    { startU: 0.895, endU: 1.0, surface: 'wood', width: 8.4 },
+    { startU: 0.0, endU: 0.08, surface: 'wood', width: 8.4 },
+    { startU: 0.08, endU: 0.12, surface: 'boost', width: 8.2 },
+    { startU: 0.12, endU: 0.165, surface: 'ramp', width: 7.4, rampHeight: 2.8 },
+    { startU: 0.165, endU: 0.29, surface: 'bridge', width: 6.0 },
+    { startU: 0.29, endU: 0.38, surface: 'water', width: 8.4, waterSide: 'full' },
+    { startU: 0.38, endU: 0.48, surface: 'mud', width: 8.8 },
+    { startU: 0.48, endU: 0.52, surface: 'ramp', width: 7.2, rampHeight: 2.6 },
+    { startU: 0.52, endU: 0.63, surface: 'bridge', width: 6.0 },
+    { startU: 0.63, endU: 0.675, surface: 'boost', width: 8.2 },
+    { startU: 0.675, endU: 0.77, surface: 'water', width: 8.6, waterSide: 'left' },
+    { startU: 0.77, endU: 0.82, surface: 'ramp', width: 7.4, rampHeight: 2.5 },
+    { startU: 0.82, endU: 0.91, surface: 'mud', width: 8.6 },
+    { startU: 0.91, endU: 1.0, surface: 'wood', width: 8.4 },
   ];
   return { points, zones };
 }

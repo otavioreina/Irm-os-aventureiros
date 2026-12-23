@@ -8,10 +8,12 @@ import {
   type CameraMode,
   CHARACTER_SPECS,
   type CharacterId,
+  computeMedal,
   type GameMode,
   type GamePhase,
   type HudSnapshot,
   loadSaveData,
+  type MedalTier,
   persistSaveData,
   type SaveData,
   type SurfaceType,
@@ -111,6 +113,7 @@ export class GreenhouseGameEngine {
   private combo = 0;
   private comboTimer = 0;
   private isNewRecord = false;
+  private lastMedal: MedalTier = 'none';
   private calloutId = 0;
   private callout: HudSnapshot['callout'] = null;
   private calloutTimer = 0;
@@ -580,6 +583,15 @@ export class GreenhouseGameEngine {
     this.emitHud();
   }
 
+  private applyTrackAtmosphere(id: TrackId): void {
+    const isSunset = id === 'orquidario';
+    const sky = isSunset ? 0xf2c299 : id === 'jardim' ? 0xbce0d8 : 0xcde3c4;
+    this.scene.background = new THREE.Color(sky);
+    this.scene.fog = new THREE.FogExp2(sky, isSunset ? 0.0092 : 0.0085);
+    this.sunLight.color.setHex(isSunset ? 0xffcf88 : 0xfff0c7);
+    this.sunLight.intensity = isSunset ? 2.35 : 2.15;
+  }
+
   public selectTrack(id: TrackId): void {
     if (this.trackId === id) return;
     this.trackId = id;
@@ -589,6 +601,7 @@ export class GreenhouseGameEngine {
     this.track.dispose();
     this.track = buildGreenhouseTrack(id, this.textures);
     this.scene.add(this.track.group);
+    this.applyTrackAtmosphere(id);
     this.rebuildTomatoRings();
     this.spawnRacers();
     this.snapCameraForMenu();
@@ -622,6 +635,7 @@ export class GreenhouseGameEngine {
       this.scene.add(this.track.group);
       this.rebuildTomatoRings();
     }
+    this.applyTrackAtmosphere(opts.trackId);
     this.startRace();
   }
 
@@ -643,6 +657,7 @@ export class GreenhouseGameEngine {
     this.magnifierBeam.visible = false;
     for (const r of this.tomatoRings) r.visible = false;
     this.isNewRecord = false;
+    this.lastMedal = 'none';
     this.callout = null;
     this.spawnRacers();
     this.snapCameraBehindPlayer();
@@ -1268,6 +1283,22 @@ export class GreenhouseGameEngine {
       this.saveData.bestTimes[key] = p.finishTimeMs!;
       this.isNewRecord = true;
     }
+
+    const spec = TRACK_SPECS[this.trackId];
+    this.lastMedal = computeMedal(p.finishTimeMs!, spec.goldTimeMs, spec.silverTimeMs, spec.bronzeTimeMs);
+    const medalRank: Record<MedalTier, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
+    const prevMedal = this.saveData.medals[key] ?? 'none';
+    if (medalRank[this.lastMedal] > medalRank[prevMedal]) {
+      this.saveData.medals[key] = this.lastMedal;
+    }
+
+    if (this.mode === 'race') {
+      const playerPos = this.getSortedRacers().findIndex((r) => r.isPlayer) + 1;
+      if (playerPos === 1) {
+        this.saveData.raceWins[this.trackId] = (this.saveData.raceWins[this.trackId] ?? 0) + 1;
+      }
+    }
+
     if (this.currentBestLapMs !== null) {
       const lapKey = this.trackId;
       if (this.saveData.bestLaps[lapKey] === undefined || this.currentBestLapMs < this.saveData.bestLaps[lapKey]) {
@@ -1397,14 +1428,18 @@ export class GreenhouseGameEngine {
     }
   }
 
-  private emitHud(): void {
-    const p = this.racers[0];
-    const sorted = [...this.racers].sort((a, b) => {
+  private getSortedRacers(): RacerState[] {
+    return [...this.racers].sort((a, b) => {
       if (a.finishTimeMs !== null && b.finishTimeMs !== null) return a.finishTimeMs - b.finishTimeMs;
       if (a.finishTimeMs !== null) return -1;
       if (b.finishTimeMs !== null) return 1;
       return b.totalS - a.totalS;
     });
+  }
+
+  private emitHud(): void {
+    const p = this.racers[0];
+    const sorted = this.getSortedRacers();
     const position = Math.max(1, sorted.findIndex((r) => r.isPlayer) + 1);
 
     this.onHud({
@@ -1443,6 +1478,7 @@ export class GreenhouseGameEngine {
       })),
       callout: this.callout,
       isNewRecord: this.isNewRecord,
+      medal: this.lastMedal,
       muted: this.saveData.muted,
       unlockedVehicles: ['cobra', 'buggy', 'pickup'],
       bestTimes: { ...this.saveData.bestTimes },

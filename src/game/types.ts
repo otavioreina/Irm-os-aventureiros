@@ -2,7 +2,9 @@ import charactersJson from './characters.json';
 
 export type VehicleId = 'cobra' | 'buggy' | 'pickup';
 export type CharacterId = 'ryan' | 'joao';
-export type TrackId = 'tomates' | 'jardim';
+export type TrackId = 'tomates' | 'jardim' | 'orquidario';
+export type AdventureStageId = 'estufa' | 'riacho' | 'orquidario_adv';
+export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold';
 export type GameMode = 'race' | 'time_trial' | 'adventure';
 export type GamePhase = 'menu' | 'countdown' | 'playing' | 'paused' | 'finished';
 export type SurfaceType = 'wood' | 'bridge' | 'mud' | 'water' | 'ramp' | 'boost';
@@ -71,10 +73,28 @@ export interface VehicleSpec {
 export interface TrackSpec {
   id: TrackId;
   name: string;
+  shortName: string;
   subtitle: string;
   laps: number;
   lengthHint: string;
   difficulty: string;
+  goldTimeMs: number;
+  silverTimeMs: number;
+  bronzeTimeMs: number;
+}
+
+export interface AdventureStageSpec {
+  id: AdventureStageId;
+  order: number;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  difficulty: string;
+  skyColor: number;
+  sunColor: number;
+  goldTimeMs: number;
+  silverTimeMs: number;
+  bronzeTimeMs: number;
 }
 
 export interface HudSnapshot {
@@ -113,6 +133,7 @@ export interface HudSnapshot {
   }>;
   callout: { id: number; text: string; tone: 'gold' | 'green' | 'blue' | 'red' } | null;
   isNewRecord: boolean;
+  medal: MedalTier;
   muted: boolean;
   unlockedVehicles: VehicleId[];
   bestTimes: Record<string, number>;
@@ -120,6 +141,9 @@ export interface HudSnapshot {
 
 export interface AdventureHudSnapshot {
   phase: 'playing' | 'paused' | 'victory';
+  stageId: AdventureStageId;
+  stageName: string;
+  stageOrder: number;
   activeBrother: CharacterId;
   keysCollected: number;
   totalKeys: number;
@@ -128,6 +152,8 @@ export interface AdventureHudSnapshot {
   elapsedMs: number;
   bestTimeMs: number | null;
   isNewRecord: boolean;
+  medal: MedalTier;
+  hasNextStage: boolean;
   clueRevealActive: boolean;
   hint: string;
   canUsePowerHere: boolean;
@@ -188,69 +214,167 @@ export const TRACK_SPECS: Record<TrackId, TrackSpec> = {
   tomates: {
     id: 'tomates',
     name: 'Corredor dos Tomates',
+    shortName: 'Tomates',
     subtitle: 'Pontes, poças d’água e regador gigante',
     laps: 3,
     lengthHint: '480m',
     difficulty: 'Clássica',
+    goldTimeMs: 68000,
+    silverTimeMs: 82000,
+    bronzeTimeMs: 105000,
   },
   jardim: {
     id: 'jardim',
     name: 'Jardim Suspenso',
+    shortName: 'Suspenso',
     subtitle: 'Rampas duplas, curvas rápidas e lamaçal',
     laps: 3,
     lengthHint: '560m',
+    difficulty: 'Intermediária',
+    goldTimeMs: 76000,
+    silverTimeMs: 92000,
+    bronzeTimeMs: 118000,
+  },
+  orquidario: {
+    id: 'orquidario',
+    name: 'Orquidário ao Entardecer',
+    shortName: 'Orquidário',
+    subtitle: 'Pôr do sol dourado, saltos longos e curvas fechadas',
+    laps: 3,
+    lengthHint: '640m',
     difficulty: 'Avançada',
+    goldTimeMs: 84000,
+    silverTimeMs: 102000,
+    bronzeTimeMs: 128000,
   },
 };
+
+export const ADVENTURE_STAGE_LIST: AdventureStageId[] = ['estufa', 'riacho', 'orquidario_adv'];
+
+export const ADVENTURE_STAGES: Record<AdventureStageId, AdventureStageSpec> = {
+  estufa: {
+    id: 'estufa',
+    order: 1,
+    name: 'Jardim da Estufa',
+    shortName: 'Fase 1',
+    subtitle: '3 chaves · Bosque de vasos, riacho e regador',
+    difficulty: 'Fácil',
+    skyColor: 0xcde3c4,
+    sunColor: 0xfff1c9,
+    goldTimeMs: 55000,
+    silverTimeMs: 85000,
+    bronzeTimeMs: 130000,
+  },
+  riacho: {
+    id: 'riacho',
+    order: 2,
+    name: 'Riacho das Pontes',
+    shortName: 'Fase 2',
+    subtitle: '3 chaves · Canal central, ilhas e 3 pontes de giz',
+    difficulty: 'Média',
+    skyColor: 0xbae0da,
+    sunColor: 0xfff5db,
+    goldTimeMs: 65000,
+    silverTimeMs: 98000,
+    bronzeTimeMs: 145000,
+  },
+  orquidario_adv: {
+    id: 'orquidario_adv',
+    order: 3,
+    name: 'Orquidário do Pôr do Sol',
+    shortName: 'Fase 3',
+    subtitle: '4 chaves · Desafio final em terraços dourados',
+    difficulty: 'Difícil',
+    skyColor: 0xf2c299,
+    sunColor: 0xffd08a,
+    goldTimeMs: 80000,
+    silverTimeMs: 120000,
+    bronzeTimeMs: 175000,
+  },
+};
+
+export function computeMedal(
+  timeMs: number,
+  goldMs: number,
+  silverMs: number,
+  bronzeMs: number,
+): MedalTier {
+  if (timeMs <= goldMs) return 'gold';
+  if (timeMs <= silverMs) return 'silver';
+  if (timeMs <= bronzeMs) return 'bronze';
+  return 'none';
+}
+
+export function isStageUnlocked(stageId: AdventureStageId, completed: AdventureStageId[]): boolean {
+  if (stageId === 'estufa') return true;
+  if (stageId === 'riacho') return completed.includes('estufa');
+  return completed.includes('riacho');
+}
 
 export interface SaveData {
   totalSeeds: number;
   bestTimes: Record<string, number>;
   bestLaps: Record<string, number>;
+  raceWins: Record<string, number>;
+  adventureCompleted: AdventureStageId[];
+  medals: Record<string, MedalTier>;
   muted: boolean;
   lastVehicle: VehicleId;
   lastCharacter: CharacterId;
   lastTrack: TrackId;
+  lastStage: AdventureStageId;
 }
 
 const SAVE_KEY = 'mini_estufa_save_v1';
 
+const DEFAULT_SAVE: SaveData = {
+  totalSeeds: 0,
+  bestTimes: {},
+  bestLaps: {},
+  raceWins: {},
+  adventureCompleted: [],
+  medals: {},
+  muted: false,
+  lastVehicle: 'cobra',
+  lastCharacter: 'ryan',
+  lastTrack: 'tomates',
+  lastStage: 'estufa',
+};
+
 export function loadSaveData(): SaveData {
   try {
     const raw = window.localStorage.getItem(SAVE_KEY);
-    if (!raw) {
-      return {
-        totalSeeds: 0,
-        bestTimes: {},
-        bestLaps: {},
-        muted: false,
-        lastVehicle: 'cobra',
-        lastCharacter: 'ryan',
-        lastTrack: 'tomates',
-      };
-    }
+    if (!raw) return { ...DEFAULT_SAVE };
     const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const adventureCompleted = Array.isArray(parsed.adventureCompleted)
+      ? (parsed.adventureCompleted.filter((s) => s in ADVENTURE_STAGES) as AdventureStageId[])
+      : [];
+    // Backfill Phase 1 completion if player already had a saved adventure_estufa record
+    if (
+      !adventureCompleted.includes('estufa') &&
+      parsed.bestTimes &&
+      typeof parsed.bestTimes['adventure_estufa'] === 'number'
+    ) {
+      adventureCompleted.push('estufa');
+    }
     return {
       totalSeeds: typeof parsed.totalSeeds === 'number' ? parsed.totalSeeds : 0,
       bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
       bestLaps: parsed.bestLaps && typeof parsed.bestLaps === 'object' ? parsed.bestLaps : {},
+      raceWins: parsed.raceWins && typeof parsed.raceWins === 'object' ? parsed.raceWins : {},
+      adventureCompleted,
+      medals: parsed.medals && typeof parsed.medals === 'object' ? parsed.medals : {},
       muted: Boolean(parsed.muted),
       lastVehicle:
         parsed.lastVehicle && parsed.lastVehicle in VEHICLE_SPECS ? parsed.lastVehicle : 'cobra',
       lastCharacter:
         parsed.lastCharacter && parsed.lastCharacter in CHARACTER_SPECS ? parsed.lastCharacter : 'ryan',
       lastTrack: parsed.lastTrack && parsed.lastTrack in TRACK_SPECS ? parsed.lastTrack : 'tomates',
+      lastStage:
+        parsed.lastStage && parsed.lastStage in ADVENTURE_STAGES ? parsed.lastStage : 'estufa',
     };
   } catch {
-    return {
-      totalSeeds: 0,
-      bestTimes: {},
-      bestLaps: {},
-      muted: false,
-      lastVehicle: 'cobra',
-      lastCharacter: 'ryan',
-      lastTrack: 'tomates',
-    };
+    return { ...DEFAULT_SAVE };
   }
 }
 
@@ -260,6 +384,74 @@ export function persistSaveData(data: SaveData): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+export interface ChallengeStatus {
+  id: string;
+  title: string;
+  desc: string;
+  progress: number;
+  target: number;
+  done: boolean;
+}
+
+export function evaluateChallenges(save: SaveData): ChallengeStatus[] {
+  const totalWins = Object.values(save.raceWins).reduce((sum, n) => sum + n, 0);
+  const distinctTracksWon = Object.keys(save.raceWins).filter((k) => (save.raceWins[k] ?? 0) > 0).length;
+  const goldCount = Object.values(save.medals).filter((m) => m === 'gold').length;
+  const advDone = save.adventureCompleted.length;
+  const seeds = save.totalSeeds;
+
+  return [
+    {
+      id: 'first_win',
+      title: 'Primeira Bandeirada',
+      desc: 'Vença sua primeira corrida em 1º lugar.',
+      progress: Math.min(1, totalWins),
+      target: 1,
+      done: totalWins >= 1,
+    },
+    {
+      id: 'all_tracks',
+      title: 'Rei da Estufa',
+      desc: 'Vença pelo menos uma vez em cada uma das 3 pistas.',
+      progress: Math.min(3, distinctTracksWon),
+      target: 3,
+      done: distinctTracksWon >= 3,
+    },
+    {
+      id: 'adv_stage1',
+      title: 'Caçador de Chaves',
+      desc: 'Conclua a Fase 1 do modo Aventura.',
+      progress: save.adventureCompleted.includes('estufa') ? 1 : 0,
+      target: 1,
+      done: save.adventureCompleted.includes('estufa'),
+    },
+    {
+      id: 'adv_all',
+      title: 'Irmãos Imbatíveis',
+      desc: 'Complete todas as 3 fases do modo Aventura.',
+      progress: Math.min(3, advDone),
+      target: 3,
+      done: advDone >= 3,
+    },
+    {
+      id: 'gold_medal',
+      title: 'Dupla de Ouro',
+      desc: 'Conquiste uma medalha de Ouro em Tempo ou Aventura.',
+      progress: Math.min(1, goldCount),
+      target: 1,
+      done: goldCount >= 1,
+    },
+    {
+      id: 'seed_collector',
+      title: 'Colheita Dourada',
+      desc: 'Acumule 40 sementes douradas somando todos os modos.',
+      progress: Math.min(40, seeds),
+      target: 40,
+      done: seeds >= 40,
+    },
+  ];
 }
 
 export function formatTimeMs(ms: number): string {

@@ -5,10 +5,15 @@ import { addBrotherHair, addBrotherTorsoGear, buildBrotherMaterials, createBroth
 import { ParticleSystem } from './particles';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
 import {
+  ADVENTURE_STAGE_LIST,
+  ADVENTURE_STAGES,
   type AdventureHudSnapshot,
+  type AdventureStageId,
   CHARACTER_SPECS,
   type CharacterId,
+  computeMedal,
   loadSaveData,
+  type MedalTier,
   persistSaveData,
   type SaveData,
 } from './types';
@@ -294,14 +299,17 @@ export class AdventureGameEngine {
   private readonly isSoftwareGl: boolean;
 
   private saveData: SaveData;
+  private readonly stageId: AdventureStageId;
   private phase: 'playing' | 'paused' | 'victory' = 'playing';
   private activeId: CharacterId = 'ryan';
   private brothers!: Record<CharacterId, CharState>;
 
   private platforms: PlatformBox[] = [];
+  private waterBarriers: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; slotIndex: number; pushToX: number }> = [];
   private clues: ClueSpot[] = [];
   private chalkSlots: ChalkSlot[] = [];
   private keys: GoldenKeyItem[] = [];
+  private keyInitialUnlocked: boolean[] = [];
   private seeds: GardenSeed[] = [];
   private hazards: RollingHazard[] = [];
 
@@ -314,6 +322,7 @@ export class AdventureGameEngine {
   private elapsedMs = 0;
   private clueRevealTimer = 0;
   private isNewRecord = false;
+  private lastMedal: MedalTier = 'none';
   private calloutId = 0;
   private callout: AdventureHudSnapshot['callout'] = null;
   private calloutTimer = 0;
@@ -337,11 +346,18 @@ export class AdventureGameEngine {
   private readonly _camLook = new THREE.Vector3(0, 1, 0);
   private readonly _tmpV = new THREE.Vector3();
 
-  constructor(container: HTMLElement, initialBrother: CharacterId, onHud: (snap: AdventureHudSnapshot) => void) {
+  constructor(
+    container: HTMLElement,
+    initialBrother: CharacterId,
+    onHud: (snap: AdventureHudSnapshot) => void,
+    stageId: AdventureStageId = 'estufa',
+  ) {
     this.container = container;
     this.onHud = onHud;
     this.saveData = loadSaveData();
+    this.stageId = stageId;
     this.activeId = initialBrother;
+    const stageSpec = ADVENTURE_STAGES[this.stageId];
 
     this.isSoftwareGl = (() => {
       try {
@@ -368,8 +384,8 @@ export class AdventureGameEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xcde3c4);
-    this.scene.fog = new THREE.FogExp2(0xcde3c4, 0.011);
+    this.scene.background = new THREE.Color(stageSpec.skyColor);
+    this.scene.fog = new THREE.FogExp2(stageSpec.skyColor, 0.011);
 
     const initAspect =
       (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
@@ -380,10 +396,14 @@ export class AdventureGameEngine {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight(0xdaf4e7, 0x5d4329, 0.95);
+    const hemi = new THREE.HemisphereLight(
+      this.stageId === 'orquidario_adv' ? 0xffe4c4 : 0xdaf4e7,
+      0x5d4329,
+      0.95,
+    );
     this.scene.add(hemi);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1c9, 2.1);
+    this.sunLight = new THREE.DirectionalLight(stageSpec.sunColor, this.stageId === 'orquidario_adv' ? 2.35 : 2.1);
     this.sunLight.position.set(24, 38, 22);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -567,11 +587,13 @@ export class AdventureGameEngine {
     this.chestLid.add(lidTrim);
     chestGroup.add(this.chestLid);
 
-    // 3 glowing lock slots showing key progress right on the chest!
+    const totalKeyCount = this.stageId === 'orquidario_adv' ? 4 : 3;
+    // Glowing lock slots showing key progress right on the chest!
     this.chestLockDots = [];
-    for (let i = -1; i <= 1; i++) {
+    for (let i = 0; i < totalKeyCount; i++) {
+      const spread = (i - (totalKeyCount - 1) * 0.5) * 0.52;
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 12, 10),
+        new THREE.SphereGeometry(0.15, 12, 10),
         new THREE.MeshStandardMaterial({
           color: 0x475569,
           emissive: 0x0f172a,
@@ -579,47 +601,13 @@ export class AdventureGameEngine {
           roughness: 0.3,
         }),
       );
-      dot.position.set(i * 0.62, 0.92, 0.84);
+      dot.position.set(spread, 0.92, 0.84);
       chestGroup.add(dot);
       this.chestLockDots.push(dot);
     }
     this.scene.add(chestGroup);
 
-    // ─── ZONE 1 (WEST): Bosque de Vasos — Ryan's Magnifying Glass Clue #1 ───
-    const potCoords = [
-      [-15, -5, 1.3],
-      [-18, 1, 1.5],
-      [-14, 5, 1.15],
-      [-20, -6, 1.25],
-    ];
-    for (const [px, pz, sc] of potCoords) {
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.3 * sc, 0.9 * sc, 2.0 * sc, 14), terraMat);
-      pot.position.set(px, sc, pz);
-      pot.castShadow = true;
-      pot.receiveShadow = true;
-      this.scene.add(pot);
-      const bush = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1.1 * sc, 0),
-        new THREE.MeshStandardMaterial({ color: 0x4d992e, roughness: 0.7 }),
-      );
-      bush.position.set(px, 2.2 * sc, pz);
-      bush.castShadow = true;
-      this.scene.add(bush);
-    }
-
-    // ─── ZONE 2 (EAST): Riacho & Terraço Alto — João's Magic Chalk Bridge #1 ───
-    const stream = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 16).rotateX(-Math.PI / 2), waterMat);
-    stream.position.set(11.5, 0.08, 0);
-    this.scene.add(stream);
-
-    // Elevated wooden planter terrace across the water stream (reachable via João's drawn bridge!)
-    this.addPlatformBox(19.5, 0, 9.5, 12.5, 2.2, wallMat, 0);
-    const terraceTop = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.14, 12.6), woodMat);
-    terraceTop.position.set(19.5, 2.24, 0);
-    terraceTop.receiveShadow = true;
-    this.scene.add(terraceTop);
-
-    // ─── ZONE 3 (NORTH): Giant Watering Can + Rolling Tomatoes + Duo Terrace ───
+    // ─── GIANT WATERING CAN landmark in all stages ───
     const metalMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.galvanized,
       color: 0xbec7cd,
@@ -627,7 +615,7 @@ export class AdventureGameEngine {
       roughness: 0.3,
     });
     const can = new THREE.Group();
-    can.position.set(-7.5, 0, -19.5);
+    can.position.set(this.stageId === 'riacho' ? -15 : -7.5, 0, -19.5);
     can.rotation.y = 0.25;
     const belly = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.2, 5.4, 20), metalMat);
     belly.position.y = 2.7;
@@ -654,10 +642,7 @@ export class AdventureGameEngine {
     can.add(this.streamMesh);
     this.scene.add(can);
 
-    // North stone/wood high shelf for Key #3 (requires João's Chalk Stairs + Ryan's Lupa!)
-    this.addPlatformBox(4, -18.5, 10.5, 7.2, 2.4, wallMat, 0);
-
-    // ─── CHALK BUILD SLOTS (João's Giz Mágico draws REAL solid ramps!) ───
+    // Helper: create bidirectional solid chalk ramp slot
     const makeChalkSlot = (
       id: string,
       x: number,
@@ -665,6 +650,7 @@ export class AdventureGameEngine {
       w: number,
       d: number,
       axis: 'x' | 'z',
+      dir: 1 | -1,
       lowY: number,
       highY: number,
       label: string,
@@ -690,13 +676,15 @@ export class AdventureGameEngine {
         chalkMat,
       );
       deck.position.set(x, (lowY + highY) * 0.5, z);
-      if (axis === 'x') deck.rotation.z = slopeAng;
-      else deck.rotation.x = slopeAng;
+      if (axis === 'x') deck.rotation.z = dir === 1 ? slopeAng : -slopeAng;
+      else deck.rotation.x = dir === -1 ? slopeAng : -slopeAng;
       deck.castShadow = true;
       deck.receiveShadow = true;
       solidMesh.add(deck);
       this.scene.add(solidMesh);
 
+      const rampStart = axis === 'x' ? (dir === 1 ? x - w * 0.5 : x + w * 0.5) : dir === -1 ? z + d * 0.5 : z - d * 0.5;
+      const rampEnd = axis === 'x' ? (dir === 1 ? x + w * 0.5 : x - w * 0.5) : dir === -1 ? z - d * 0.5 : z + d * 0.5;
       const platform: PlatformBox = {
         minX: x - w * 0.5,
         maxX: x + w * 0.5,
@@ -706,8 +694,8 @@ export class AdventureGameEngine {
         active: false,
         isRamp: true,
         rampAxis: axis,
-        rampStart: axis === 'x' ? x - w * 0.5 : z + d * 0.5,
-        rampEnd: axis === 'x' ? x + w * 0.5 : z - d * 0.5,
+        rampStart,
+        rampEnd,
         rampLowY: lowY,
         rampHighY: highY,
       };
@@ -715,12 +703,6 @@ export class AdventureGameEngine {
       return { id, x, z, y: lowY, built: false, outline, solidMesh, platform, label };
     };
 
-    this.chalkSlots = [
-      makeChalkSlot('bridge_east', 11.4, 0, 6.9, 3.6, 'x', 0.05, 2.24, 'Ponte Mágica'),
-      makeChalkSlot('stairs_north', 4.0, -11.4, 3.6, 7.2, 'z', 0.05, 2.42, 'Escada Mágica'),
-    ];
-
-    // ─── CLUE SPOTS (Ryan's Olho de Aventureiro reveals hidden keys!) ───
     const makeClue = (id: string, x: number, y: number, z: number, targetKeyIdx: number): ClueSpot => {
       const marker = new THREE.Mesh(
         new THREE.RingGeometry(1.0, 1.38, 22).rotateX(-Math.PI / 2),
@@ -728,7 +710,6 @@ export class AdventureGameEngine {
       );
       marker.position.set(x, y + 0.08, z);
       this.scene.add(marker);
-
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.95, 1.3, 6.5, 16, 1, true),
         new THREE.MeshBasicMaterial({
@@ -742,21 +723,176 @@ export class AdventureGameEngine {
       );
       beacon.position.set(x, y + 3.2, z);
       this.scene.add(beacon);
-
       return { id, x, y, z, revealed: false, marker, beacon, targetKeyIdx };
     };
 
-    this.clues = [
-      makeClue('clue_west', -16.5, 0, -1.5, 0),
-      makeClue('clue_north', 4.0, 2.4, -18.5, 2),
-    ];
+    const addPotCluster = (coords: Array<[number, number, number]>, bushColor: number) => {
+      for (const [px, pz, sc] of coords) {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.3 * sc, 0.9 * sc, 2.0 * sc, 14), terraMat);
+        pot.position.set(px, sc, pz);
+        pot.castShadow = true;
+        pot.receiveShadow = true;
+        this.scene.add(pot);
+        const bush = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(1.1 * sc, 0),
+          new THREE.MeshStandardMaterial({ color: bushColor, roughness: 0.7 }),
+        );
+        bush.position.set(px, 2.2 * sc, pz);
+        bush.castShadow = true;
+        this.scene.add(bush);
+      }
+    };
 
-    // ─── 3 GOLDEN KEYS ───
-    const keyCoords: Array<[string, number, number, number, boolean]> = [
-      ['key_west', -16.5, 1.15, -1.5, false], // Revealed by Ryan's Lupa!
-      ['key_east', 20.0, 3.35, 0, true], // Visible on East terrace — reach with João's bridge!
-      ['key_north', 4.0, 3.55, -18.5, false], // Reach with João's stairs + reveal with Ryan's Lupa!
-    ];
+    const addStream = (x: number, z: number, w: number, d: number, slotIndex: number, pushToX: number) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), waterMat);
+      mesh.position.set(x, 0.08, z);
+      this.scene.add(mesh);
+      this.waterBarriers.push({
+        minX: x - w * 0.5,
+        maxX: x + w * 0.5,
+        minZ: z - d * 0.5,
+        maxZ: z + d * 0.5,
+        slotIndex,
+        pushToX,
+      });
+    };
+
+    let keyCoords: Array<[string, number, number, number, boolean]> = [];
+    let seedCoords: Array<[number, number, number]> = [];
+    let hazSpecs: Array<[number, number, number, number, 'x' | 'z', number]> = [];
+
+    if (this.stageId === 'estufa') {
+      // ─── FASE 1: Jardim da Estufa ───
+      addPotCluster(
+        [
+          [-15, -5, 1.3],
+          [-18, 1, 1.5],
+          [-14, 5, 1.15],
+          [-20, -6, 1.25],
+        ],
+        0x4d992e,
+      );
+      addStream(11.5, 0, 5.6, 16, 0, 8.6);
+      this.addPlatformBox(19.5, 0, 9.5, 12.5, 2.2, wallMat, 0);
+      const terraceTop = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.14, 12.6), woodMat);
+      terraceTop.position.set(19.5, 2.24, 0);
+      terraceTop.receiveShadow = true;
+      this.scene.add(terraceTop);
+      this.addPlatformBox(4, -18.5, 10.5, 7.2, 2.4, wallMat, 0);
+
+      this.chalkSlots = [
+        makeChalkSlot('bridge_east', 11.4, 0, 6.9, 3.6, 'x', 1, 0.05, 2.24, 'Ponte'),
+        makeChalkSlot('stairs_north', 4.0, -11.4, 3.6, 7.2, 'z', -1, 0.05, 2.42, 'Escada'),
+      ];
+      this.clues = [
+        makeClue('clue_west', -16.5, 0, -1.5, 0),
+        makeClue('clue_north', 4.0, 2.4, -18.5, 2),
+      ];
+      keyCoords = [
+        ['key_west', -16.5, 1.15, -1.5, false],
+        ['key_east', 20.0, 3.35, 0, true],
+        ['key_north', 4.0, 3.55, -18.5, false],
+      ];
+      seedCoords = [
+        [-6.5, 0.9, 2], [-9.5, 0.9, 0], [-12.5, 0.9, -2], [-17, 0.9, -7],
+        [6.8, 0.9, 0], [18.2, 3.1, -3.5], [21.2, 3.1, -2.5], [21.2, 3.1, 3.0],
+        [18.2, 3.1, 3.5], [0, 0.9, -8.5], [0.5, 3.3, -18.2], [7.4, 3.3, -18.2],
+      ];
+      hazSpecs = [
+        [0, -7.8, 0.92, 6.2, 'x', 1.1],
+        [-8, 9.5, 0.92, 5.2, 'x', 0.95],
+      ];
+    } else if (this.stageId === 'riacho') {
+      // ─── FASE 2: Riacho das Pontes ───
+      addStream(-10.8, -2, 5.4, 15, 0, -8.0);
+      addStream(10.8, -2, 5.4, 15, 1, 8.0);
+      this.addPlatformBox(-18.5, -2, 8.5, 12, 2.0, wallMat, 0);
+      this.addPlatformBox(18.5, -2, 8.5, 12, 2.0, wallMat, 0);
+      this.addPlatformBox(0, -18.5, 12, 7.5, 2.4, wallMat, 0);
+      addPotCluster(
+        [
+          [-16, 12, 1.3],
+          [16, 12, 1.4],
+          [-7, 15, 1.2],
+        ],
+        0x368c64,
+      );
+
+      this.chalkSlots = [
+        makeChalkSlot('bridge_west', -10.8, -2, 7.0, 3.6, 'x', -1, 0.05, 2.04, 'Ponte Oeste'),
+        makeChalkSlot('bridge_east', 10.8, -2, 7.0, 3.6, 'x', 1, 0.05, 2.04, 'Ponte Leste'),
+        makeChalkSlot('stairs_north', 0, -11.2, 3.6, 7.2, 'z', -1, 0.05, 2.44, 'Escada Norte'),
+      ];
+      this.clues = [
+        makeClue('clue_east', 18.5, 2.0, -2, 1),
+        makeClue('clue_north', 0, 2.4, -18.5, 2),
+      ];
+      keyCoords = [
+        ['key_west', -18.5, 3.15, -2, true],
+        ['key_east', 18.5, 3.15, -2, false],
+        ['key_north', 0, 3.55, -18.5, false],
+      ];
+      seedCoords = [
+        [-6.5, 0.9, -2], [-18.5, 2.9, -5.5], [-18.5, 2.9, 1.8],
+        [6.5, 0.9, -2], [18.5, 2.9, -5.5], [18.5, 2.9, 1.8],
+        [-3.8, 3.3, -18.5], [3.8, 3.3, -18.5], [0, 0.9, -7.8],
+        [-6, 0.9, 8.5], [0, 0.9, 11.5], [6, 0.9, 8.5],
+        [-11, 0.9, 13.5], [11, 0.9, 13.5],
+      ];
+      hazSpecs = [
+        [0, -6.5, 0.92, 6.2, 'x', 1.4],
+        [-2.5, 9.8, 0.92, 6.0, 'x', 1.25],
+        [2.5, 14.5, 0.92, 5.5, 'x', 1.5],
+      ];
+    } else {
+      // ─── FASE 3: Orquidário do Pôr do Sol (4 Chaves!) ───
+      addStream(10.8, 2, 5.4, 15, 0, 8.0);
+      addStream(-10.8, -9, 5.4, 14, 1, -8.0);
+      this.addPlatformBox(18.5, 2, 8.5, 12, 2.2, wallMat, 0);
+      this.addPlatformBox(-18.5, -9, 8.5, 11, 2.4, wallMat, 0);
+      this.addPlatformBox(0, -18.5, 11.5, 7.2, 2.6, wallMat, 0);
+      addPotCluster(
+        [
+          [-14.5, 10, 1.35],
+          [-20, 13, 1.55],
+          [-15, 17, 1.25],
+          [16, -15, 1.4],
+        ],
+        0x7f4f9e,
+      );
+
+      this.chalkSlots = [
+        makeChalkSlot('bridge_east', 10.8, 2, 7.0, 3.6, 'x', 1, 0.05, 2.24, 'Ponte Leste'),
+        makeChalkSlot('bridge_west', -10.8, -9, 7.0, 3.6, 'x', -1, 0.05, 2.44, 'Ponte Oeste'),
+        makeChalkSlot('stairs_north', 0, -11.2, 3.6, 7.2, 'z', -1, 0.05, 2.64, 'Escada Dourada'),
+      ];
+      this.clues = [
+        makeClue('clue_sw', -17, 0, 13, 0),
+        makeClue('clue_east', 18.5, 2.2, 2, 1),
+        makeClue('clue_north', 0, 2.6, -18.5, 3),
+      ];
+      keyCoords = [
+        ['key_sw', -17, 1.15, 13, false],
+        ['key_east', 18.5, 3.35, 2, false],
+        ['key_west', -18.5, 3.55, -9, true],
+        ['key_north', 0, 3.75, -18.5, false],
+      ];
+      seedCoords = [
+        [-10, 0.9, 12], [-14, 0.9, 13.5], [-19, 0.9, 10], [-19.5, 0.9, 16],
+        [7.2, 0.9, 2], [18.5, 3.1, -2.5], [18.5, 3.1, 6.2],
+        [-7.2, 0.9, -9], [-18.5, 3.3, -12.5], [-18.5, 3.3, -5.5],
+        [-4, 3.5, -18.5], [4, 3.5, -18.5], [0, 0.9, -7.8],
+        [8, 0.9, 13.5], [14, 0.9, 13.5], [0, 0.9, 14.5],
+      ];
+      hazSpecs = [
+        [0, -7.2, 0.92, 6.2, 'x', 1.65],
+        [0, 9.6, 0.92, 6.8, 'x', 1.45],
+        [-6.6, -1, 0.92, 5.4, 'z', 1.5],
+        [6.6, -1, 0.92, 5.4, 'z', 1.55],
+      ];
+    }
+
+    this.keyInitialUnlocked = keyCoords.map((k) => k[4]);
     this.keys = keyCoords.map(([id, x, y, z, unlocked]) => {
       const mesh = makeGoldenKeyMesh();
       mesh.position.set(x, y, z);
@@ -765,7 +901,6 @@ export class AdventureGameEngine {
       return { id, mesh, x, y, z, unlocked, collected: false };
     });
 
-    // ─── 12 BONUS GOLDEN SEEDS scattered across the garden ───
     const seedGeo = new THREE.OctahedronGeometry(0.42, 0);
     const seedMat = new THREE.MeshPhysicalMaterial({
       color: 0xfacc15,
@@ -774,20 +909,6 @@ export class AdventureGameEngine {
       metalness: 0.78,
       roughness: 0.14,
     });
-    const seedCoords: Array<[number, number, number]> = [
-      [-6.5, 0.9, 2],
-      [-9.5, 0.9, 0],
-      [-12.5, 0.9, -2],
-      [-17, 0.9, -7],
-      [6.8, 0.9, 0],
-      [18.2, 3.1, -3.5],
-      [21.2, 3.1, -2.5],
-      [21.2, 3.1, 3.0],
-      [18.2, 3.1, 3.5],
-      [0, 0.9, -8.5],
-      [0.5, 3.3, -18.2],
-      [7.4, 3.3, -18.2],
-    ];
     this.seeds = seedCoords.map(([x, y, z]) => {
       const mesh = new THREE.Mesh(seedGeo, seedMat);
       mesh.position.set(x, y, z);
@@ -796,11 +917,6 @@ export class AdventureGameEngine {
       return { mesh, x, y, z, collected: false };
     });
 
-    // ─── GIANT ROLLING TOMATOES guarding the North Patio! ───
-    const hazSpecs: Array<[number, number, number, number, 'x' | 'z', number]> = [
-      [0, -7.8, 0.92, 6.2, 'x', 1.1],
-      [-8, 9.5, 0.92, 5.2, 'x', 0.95],
-    ];
     this.hazards = hazSpecs.map(([bx, bz, r, amp, axis, spd], i) => {
       const mesh = makeTomatoHazardMesh(this.textures, r);
       mesh.position.set(bx, r * 0.85, bz);
@@ -813,7 +929,7 @@ export class AdventureGameEngine {
         amp,
         axis,
         speed: spd,
-        phase: i * 1.9,
+        phase: i * 1.65,
         radius: r,
         pos: new THREE.Vector3(bx, r * 0.85, bz),
       };
@@ -951,6 +1067,7 @@ export class AdventureGameEngine {
     this.phase = 'playing';
     this.elapsedMs = 0;
     this.isNewRecord = false;
+    this.lastMedal = 'none';
     this.clueRevealTimer = 0;
     this.callout = null;
 
@@ -975,9 +1092,10 @@ export class AdventureGameEngine {
       sl.platform.active = false;
     }
     this.keys.forEach((k, i) => {
+      const unlocked = Boolean(this.keyInitialUnlocked[i]);
       k.collected = false;
-      k.unlocked = i === 1;
-      k.mesh.visible = i === 1;
+      k.unlocked = unlocked;
+      k.mesh.visible = unlocked;
     });
     for (const s of this.seeds) {
       s.collected = false;
@@ -1119,10 +1237,18 @@ export class AdventureGameEngine {
     active.x = THREE.MathUtils.clamp(active.x, -23.2, 23.2);
     active.z = THREE.MathUtils.clamp(active.z, -23.2, 23.2);
 
-    // Keep player out of East flooded water stream unless João drew the bridge!
-    const bridgeBuilt = this.chalkSlots[0]?.built;
-    if (!bridgeBuilt && active.x > 8.6 && active.x < 14.4 && Math.abs(active.z) < 7.8 && active.y < 1.2) {
-      active.x = active.x < 11.5 ? 8.6 : 14.4;
+    // Keep player out of flooded water canals unless João drew the matching chalk bridge!
+    for (const wb of this.waterBarriers) {
+      if (this.chalkSlots[wb.slotIndex]?.built) continue;
+      if (
+        active.x > wb.minX &&
+        active.x < wb.maxX &&
+        active.z > wb.minZ &&
+        active.z < wb.maxZ &&
+        active.y < 1.2
+      ) {
+        active.x = wb.pushToX;
+      }
     }
 
     // Coyote jump
@@ -1268,11 +1394,25 @@ export class AdventureGameEngine {
         this.phase = 'victory';
         this.sound.playLapFanfare(true);
         this.particles.emitBurst(0, 1.8, 0, 0xfacc15, 36, 7.5);
-        const key = 'adventure_estufa';
+        const key = `adventure_${this.stageId}`;
         const prev = this.saveData.bestTimes[key];
         if (prev === undefined || this.elapsedMs < prev) {
           this.saveData.bestTimes[key] = this.elapsedMs;
           this.isNewRecord = true;
+        }
+        const stageSpec = ADVENTURE_STAGES[this.stageId];
+        this.lastMedal = computeMedal(
+          this.elapsedMs,
+          stageSpec.goldTimeMs,
+          stageSpec.silverTimeMs,
+          stageSpec.bronzeTimeMs,
+        );
+        const rank: Record<MedalTier, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
+        if (rank[this.lastMedal] > rank[this.saveData.medals[key] ?? 'none']) {
+          this.saveData.medals[key] = this.lastMedal;
+        }
+        if (!this.saveData.adventureCompleted.includes(this.stageId)) {
+          this.saveData.adventureCompleted.push(this.stageId);
         }
         persistSaveData(this.saveData);
         this.emitHud();
@@ -1351,7 +1491,7 @@ export class AdventureGameEngine {
 
   private computeHint(): string {
     const keysFound = this.keys.filter((k) => k.collected).length;
-    if (keysFound === 3) {
+    if (keysFound === this.keys.length) {
       return 'Todas as chaves! Corram até o Baú do Tesouro no centro!';
     }
     const b = this.brothers[this.activeId];
@@ -1365,26 +1505,34 @@ export class AdventureGameEngine {
         ? 'Aperte Q para desenhar a passagem mágica!'
         : 'Troque para o João (Tab) para desenhar com o Giz Mágico!';
     }
-    if (!this.keys[0].collected) {
-      return 'Oeste (Vasos): leve Ryan até o brilho dourado e aperte Q.';
+    const remaining = this.keys.length - keysFound;
+    if (this.stageId === 'estufa') {
+      return `Faltam ${remaining} chave(s): use a Lupa no brilho dourado e o Giz nos contornos verdes.`;
     }
-    if (!this.keys[1].collected) {
-      return 'Leste (Riacho): leve João até o contorno verde e desenhe a ponte.';
+    if (this.stageId === 'riacho') {
+      return `Riacho das Pontes · Faltam ${remaining} chave(s) nas ilhas ao redor!`;
     }
-    return 'Norte (Regador): pule os tomates, desenhe a escada e use a Lupa!';
+    return `Orquidário · Faltam ${remaining} chave(s): desvie dos tomates e suba nos terraços!`;
   }
 
   private emitHud(): void {
+    const spec = ADVENTURE_STAGES[this.stageId];
+    const hasNextStage = spec.order < ADVENTURE_STAGE_LIST.length;
     this.onHud({
       phase: this.phase,
+      stageId: this.stageId,
+      stageName: spec.name,
+      stageOrder: spec.order,
       activeBrother: this.activeId,
       keysCollected: this.keys.filter((k) => k.collected).length,
       totalKeys: this.keys.length,
       seedsCollected: this.seeds.filter((s) => s.collected).length,
       totalSeeds: this.seeds.length,
       elapsedMs: this.elapsedMs,
-      bestTimeMs: this.saveData.bestTimes['adventure_estufa'] ?? null,
+      bestTimeMs: this.saveData.bestTimes[`adventure_${this.stageId}`] ?? null,
       isNewRecord: this.isNewRecord,
+      medal: this.lastMedal,
+      hasNextStage,
       clueRevealActive: this.clueRevealTimer > 0,
       hint: this.computeHint(),
       canUsePowerHere: this.canUsePowerNear(this.brothers[this.activeId]),

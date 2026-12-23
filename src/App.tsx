@@ -8,10 +8,14 @@ import {
   ArrowDown,
   ArrowUp,
   Camera,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Flame,
   KeyRound,
+  Lock,
+  Medal,
   Pause,
   Pencil,
   Play,
@@ -27,14 +31,20 @@ import {
 import { AdventureGameEngine } from './game/adventure';
 import { GreenhouseGameEngine } from './game/engine';
 import {
+  ADVENTURE_STAGE_LIST,
+  ADVENTURE_STAGES,
   type AdventureHudSnapshot,
+  type AdventureStageId,
   CHARACTER_BIBLE,
   CHARACTER_SPECS,
   type CharacterId,
+  evaluateChallenges,
   formatTimeMs,
   type GameMode,
   type HudSnapshot,
+  isStageUnlocked,
   loadSaveData,
+  type MedalTier,
   persistSaveData,
   type SaveData,
   type SurfaceType,
@@ -46,7 +56,33 @@ import {
 
 const CHARACTER_LIST: CharacterId[] = ['ryan', 'joao'];
 const VEHICLE_LIST: VehicleId[] = ['cobra', 'buggy', 'pickup'];
-const TRACK_LIST: TrackId[] = ['tomates', 'jardim'];
+const TRACK_LIST: TrackId[] = ['tomates', 'jardim', 'orquidario'];
+
+const MEDAL_LABEL: Record<MedalTier, string> = {
+  gold: 'Ouro',
+  silver: 'Prata',
+  bronze: 'Bronze',
+  none: '',
+};
+
+const MEDAL_COLOR: Record<MedalTier, string> = {
+  gold: '#facc15',
+  silver: '#cbd5e1',
+  bronze: '#d97706',
+  none: '#6b7280',
+};
+
+function getNextMedalTarget(
+  medal: MedalTier,
+  goldMs: number,
+  silverMs: number,
+  bronzeMs: number,
+): { label: string; timeMs: number } | null {
+  if (medal === 'gold') return null;
+  if (medal === 'silver') return { label: 'Ouro', timeMs: goldMs };
+  if (medal === 'bronze') return { label: 'Prata', timeMs: silverMs };
+  return { label: 'Bronze', timeMs: bronzeMs };
+}
 
 const SURFACE_LABELS: Record<SurfaceType, string> = {
   wood: 'Madeira',
@@ -87,6 +123,7 @@ const INITIAL_HUD: HudSnapshot = {
   racerStandings: [],
   callout: null,
   isNewRecord: false,
+  medal: 'none',
   muted: false,
   unlockedVehicles: ['cobra', 'buggy', 'pickup'],
   bestTimes: {},
@@ -94,6 +131,9 @@ const INITIAL_HUD: HudSnapshot = {
 
 const INITIAL_ADVENTURE_HUD: AdventureHudSnapshot = {
   phase: 'playing',
+  stageId: 'estufa',
+  stageName: ADVENTURE_STAGES.estufa.name,
+  stageOrder: 1,
   activeBrother: 'ryan',
   keysCollected: 0,
   totalKeys: 3,
@@ -102,6 +142,8 @@ const INITIAL_ADVENTURE_HUD: AdventureHudSnapshot = {
   elapsedMs: 0,
   bestTimeMs: null,
   isNewRecord: false,
+  medal: 'none',
+  hasNextStage: true,
   clueRevealActive: false,
   hint: 'Oeste (Vasos): leve Ryan até o brilho dourado e aperte Q.',
   canUsePowerHere: false,
@@ -125,11 +167,16 @@ export default function App() {
   const [menuCharacter, setMenuCharacter] = useState<CharacterId>(() => loadSaveData().lastCharacter);
   const [menuVehicle, setMenuVehicle] = useState<VehicleId>(() => loadSaveData().lastVehicle);
   const [menuTrack, setMenuTrack] = useState<TrackId>(() => loadSaveData().lastTrack);
+  const [menuStage, setMenuStage] = useState<AdventureStageId>(() => {
+    const s = loadSaveData();
+    return isStageUnlocked(s.lastStage, s.adventureCompleted) ? s.lastStage : 'estufa';
+  });
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [advHud, setAdvHud] = useState<AdventureHudSnapshot>(INITIAL_ADVENTURE_HUD);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [showCardsModal, setShowCardsModal] = useState(false);
+  const [showChallengesModal, setShowChallengesModal] = useState(false);
   const [modalTab, setModalTab] = useState<'keyart' | 'bible' | 'concept'>('keyart');
 
   useEffect(() => {
@@ -163,19 +210,26 @@ export default function App() {
       };
     }
 
-    const adv = new AdventureGameEngine(el, menuCharacter, (snap) => {
-      setAdvHud(snap);
-    });
+    const adv = new AdventureGameEngine(
+      el,
+      menuCharacter,
+      (snap) => {
+        setAdvHud(snap);
+      },
+      menuStage,
+    );
     advEngineRef.current = adv;
     return () => {
       adv.dispose();
       advEngineRef.current = null;
     };
-  }, [activeExperience, menuCharacter, menuMode, menuTrack, menuVehicle]);
+  }, [activeExperience, menuCharacter, menuMode, menuTrack, menuVehicle, menuStage]);
 
   const currentBestKey =
-    menuMode === 'adventure' ? 'adventure_estufa' : `${menuTrack}_${menuMode}`;
+    menuMode === 'adventure' ? `adventure_${menuStage}` : `${menuTrack}_${menuMode}`;
   const savedBestTime = saveSnapshot.bestTimes[currentBestKey];
+  const challenges = evaluateChallenges(saveSnapshot);
+  const doneChallenges = challenges.filter((c) => c.done).length;
 
   const handleToggleCoverMute = () => {
     const next = { ...saveSnapshot, muted: !saveSnapshot.muted };
@@ -204,10 +258,46 @@ export default function App() {
     setSaveSnapshot(next);
   };
 
+  const handleSelectStage = (sid: AdventureStageId) => {
+    if (!isStageUnlocked(sid, saveSnapshot.adventureCompleted)) return;
+    setMenuStage(sid);
+    const next = { ...saveSnapshot, lastStage: sid };
+    persistSaveData(next);
+    setSaveSnapshot(next);
+  };
+
+  const handleNextAdventureStage = () => {
+    const idx = ADVENTURE_STAGE_LIST.indexOf(advHud.stageId);
+    const nextStageId = ADVENTURE_STAGE_LIST[idx + 1];
+    if (!nextStageId) {
+      returnToCover();
+      return;
+    }
+    const freshSave = loadSaveData();
+    const updated = { ...freshSave, lastStage: nextStageId };
+    persistSaveData(updated);
+    setSaveSnapshot(updated);
+    setAdvHud({
+      ...INITIAL_ADVENTURE_HUD,
+      stageId: nextStageId,
+      stageName: ADVENTURE_STAGES[nextStageId].name,
+      stageOrder: ADVENTURE_STAGES[nextStageId].order,
+      hasNextStage: idx + 1 < ADVENTURE_STAGE_LIST.length - 1,
+      activeBrother: menuCharacter,
+      muted: updated.muted,
+    });
+    setMenuStage(nextStageId);
+  };
+
   const handlePrimaryPlay = () => {
     if (menuMode === 'adventure') {
+      const stageSpec = ADVENTURE_STAGES[menuStage];
       setAdvHud({
         ...INITIAL_ADVENTURE_HUD,
+        stageId: menuStage,
+        stageName: stageSpec.name,
+        stageOrder: stageSpec.order,
+        hasNextStage: stageSpec.order < ADVENTURE_STAGE_LIST.length,
         activeBrother: menuCharacter,
         muted: saveSnapshot.muted,
       });
@@ -226,7 +316,11 @@ export default function App() {
   };
 
   const returnToCover = () => {
-    setSaveSnapshot(loadSaveData());
+    const latest = loadSaveData();
+    setSaveSnapshot(latest);
+    if (!isStageUnlocked(menuStage, latest.adventureCompleted)) {
+      setMenuStage('estufa');
+    }
     setActiveExperience('cover');
   };
 
@@ -292,12 +386,26 @@ export default function App() {
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
+                onClick={() => setShowChallengesModal(true)}
+                aria-label="Desafios"
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap"
+                style={{ background: 'rgba(16, 25, 16, 0.8)' }}
+              >
+                <Medal className="h-3.5 w-3.5 text-[#facc15]" />
+                <span className="hidden sm:inline">Desafios</span>
+                <span className="font-mono text-[11px] tabular-nums text-[#fde68a]">
+                  {doneChallenges}/{challenges.length}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowCardsModal(true)}
+                aria-label="Fichas"
                 className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <Users className="h-3.5 w-3.5 text-[#facc15]" />
-                <span>Fichas</span>
+                <span className="hidden sm:inline">Fichas</span>
               </button>
               <div
                 className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] whitespace-nowrap"
@@ -397,14 +505,49 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Vehicle & Track OR Adventure hint */}
+                {/* Vehicle & Track OR Adventure Stages */}
                 {menuMode === 'adventure' ? (
-                  <p className="rounded-lg bg-white/5 px-2.5 py-1.5 text-center text-[11px] leading-snug text-[#d9e7d5]">
-                    Explore a pé e alterne entre Ryan (Lupa) e João (Giz Mágico) para abrir o baú com 3 chaves.
-                  </p>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/30 p-0.5">
+                      {ADVENTURE_STAGE_LIST.map((sid) => {
+                        const spec = ADVENTURE_STAGES[sid];
+                        const unlocked = isStageUnlocked(sid, saveSnapshot.adventureCompleted);
+                        const active = menuStage === sid;
+                        const medal = saveSnapshot.medals[`adventure_${sid}`] ?? 'none';
+                        return (
+                          <button
+                            key={sid}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => handleSelectStage(sid)}
+                            className={`flex items-center justify-center gap-1 rounded-md py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                              active
+                                ? 'bg-[#1f8f45] text-white'
+                                : unlocked
+                                  ? 'text-[#d4e0d0]'
+                                  : 'text-[#73846f] opacity-70'
+                            }`}
+                          >
+                            {!unlocked ? (
+                              <Lock className="h-3 w-3 shrink-0" />
+                            ) : medal !== 'none' ? (
+                              <Medal
+                                className="h-3 w-3 shrink-0"
+                                style={{ color: MEDAL_COLOR[medal] }}
+                              />
+                            ) : null}
+                            <span>{spec.shortName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="truncate text-center text-[11px] text-[#d9e7d5]">
+                      {ADVENTURE_STAGES[menuStage].name} · {ADVENTURE_STAGES[menuStage].subtitle}
+                    </p>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-5 gap-1.5">
-                    <div className="col-span-3 grid grid-cols-3 gap-1">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="grid grid-cols-3 gap-1">
                       {VEHICLE_LIST.map((vid) => {
                         const spec = VEHICLE_SPECS[vid];
                         const active = menuVehicle === vid;
@@ -428,19 +571,26 @@ export default function App() {
                         );
                       })}
                     </div>
-                    <div className="col-span-2 grid grid-cols-2 gap-1 rounded-lg bg-black/30 p-0.5">
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/30 p-0.5">
                       {TRACK_LIST.map((tid) => {
                         const active = menuTrack === tid;
+                        const medal = saveSnapshot.medals[`${tid}_${menuMode}`] ?? 'none';
                         return (
                           <button
                             key={tid}
                             type="button"
                             onClick={() => handleSelectTrack(tid)}
-                            className={`rounded-md py-1 text-[11px] font-semibold whitespace-nowrap ${
+                            className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-semibold whitespace-nowrap ${
                               active ? 'bg-[#2e482c] text-white' : 'text-[#b9ccb4]'
                             }`}
                           >
-                            {tid === 'tomates' ? 'Tomates' : 'Susp.'}
+                            {medal !== 'none' && (
+                              <Medal
+                                className="h-2.5 w-2.5 shrink-0"
+                                style={{ color: MEDAL_COLOR[medal] }}
+                              />
+                            )}
+                            <span>{tid === 'orquidario' ? 'Orquíd.' : TRACK_SPECS[tid].shortName}</span>
                           </button>
                         );
                       })}
@@ -505,17 +655,52 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Vehicle & Track OR Adventure blurb */}
+                {/* Vehicle & Track OR Adventure Stages */}
                 {menuMode === 'adventure' ? (
-                  <div className="flex-1 px-2 text-center">
-                    <p className="text-xs font-medium text-[#fde68a]">Caça ao Tesouro na Estufa</p>
-                    <p className="text-[11px] text-[#d9e7d5]">
-                      Tab troca entre Ryan (Lupa) e João (Giz Mágico) · 3 chaves douradas
+                  <div className="flex flex-1 flex-col items-center justify-center gap-1 px-2">
+                    <div className="flex items-center gap-1 rounded-lg bg-black/30 p-1">
+                      {ADVENTURE_STAGE_LIST.map((sid) => {
+                        const spec = ADVENTURE_STAGES[sid];
+                        const unlocked = isStageUnlocked(sid, saveSnapshot.adventureCompleted);
+                        const active = menuStage === sid;
+                        const medal = saveSnapshot.medals[`adventure_${sid}`] ?? 'none';
+                        return (
+                          <button
+                            key={sid}
+                            type="button"
+                            disabled={!unlocked}
+                            onClick={() => handleSelectStage(sid)}
+                            title={unlocked ? `${spec.name} (${spec.difficulty})` : 'Conclua a fase anterior para desbloquear'}
+                            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-[#1f8f45] text-white'
+                                : unlocked
+                                  ? 'text-[#d4e0d0] hover:text-white'
+                                  : 'cursor-not-allowed text-[#73846f] opacity-70'
+                            }`}
+                          >
+                            {!unlocked ? (
+                              <Lock className="h-3 w-3 shrink-0" />
+                            ) : medal !== 'none' ? (
+                              <Medal
+                                className="h-3 w-3 shrink-0"
+                                style={{ color: MEDAL_COLOR[medal] }}
+                              />
+                            ) : null}
+                            <span>{spec.shortName}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="truncate text-[11px] text-[#d9e7d5]">
+                      <span className="font-semibold text-[#fde68a]">{ADVENTURE_STAGES[menuStage].name}</span>
+                      {' · '}
+                      {ADVENTURE_STAGES[menuStage].difficulty}
                     </p>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-1">
                       {VEHICLE_LIST.map((vid) => {
                         const spec = VEHICLE_SPECS[vid];
                         const active = menuVehicle === vid;
@@ -524,7 +709,7 @@ export default function App() {
                             key={vid}
                             type="button"
                             onClick={() => handleSelectVehicle(vid)}
-                            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                               active
                                 ? 'border-[#facc15] bg-white/12 text-white'
                                 : 'border-white/10 bg-white/5 text-[#d4e0d0] hover:border-white/30'
@@ -543,16 +728,23 @@ export default function App() {
                     <div className="flex items-center gap-1 rounded-lg bg-black/30 p-1">
                       {TRACK_LIST.map((tid) => {
                         const active = menuTrack === tid;
+                        const medal = saveSnapshot.medals[`${tid}_${menuMode}`] ?? 'none';
                         return (
                           <button
                             key={tid}
                             type="button"
                             onClick={() => handleSelectTrack(tid)}
-                            className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                            className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                               active ? 'bg-[#2e482c] text-white' : 'text-[#b9ccb4] hover:text-white'
                             }`}
                           >
-                            {TRACK_SPECS[tid].id === 'tomates' ? 'Tomates' : 'Suspenso'}
+                            {medal !== 'none' && (
+                              <Medal
+                                className="h-3 w-3 shrink-0"
+                                style={{ color: MEDAL_COLOR[medal] }}
+                              />
+                            )}
+                            <span>{TRACK_SPECS[tid].shortName}</span>
                           </button>
                         );
                       })}
@@ -994,10 +1186,39 @@ export default function App() {
                       : `${hud.position}º Lugar`
                     : 'Tempo Final'}
                 </h2>
+                {(() => {
+                  const spec = TRACK_SPECS[hud.trackId];
+                  const nextTarget = getNextMedalTarget(
+                    hud.medal,
+                    spec.goldTimeMs,
+                    spec.silverTimeMs,
+                    spec.bronzeTimeMs,
+                  );
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                      {hud.medal !== 'none' && (
+                        <span
+                          className="inline-flex items-center gap-1 font-bold"
+                          style={{ color: MEDAL_COLOR[hud.medal] }}
+                        >
+                          <Medal className="h-3.5 w-3.5" />
+                          Medalha de {MEDAL_LABEL[hud.medal]}
+                        </span>
+                      )}
+                      {nextTarget && (
+                        <span className="font-mono text-[11px] text-[#cfe0cb]">
+                          Meta {nextTarget.label}: {formatTimeMs(nextTarget.timeMs)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <Trophy
                 className={`h-9 w-9 shrink-0 ${
-                  hud.position === 1 || hud.isNewRecord ? 'text-[#facc15]' : 'text-[#9bb396]'
+                  hud.position === 1 || hud.medal === 'gold' || hud.isNewRecord
+                    ? 'text-[#facc15]'
+                    : 'text-[#9bb396]'
                 }`}
               />
             </div>
@@ -1082,9 +1303,16 @@ export default function App() {
           <div className="flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <div
-                className="flex items-center gap-2.5 rounded-xl border border-white/15 px-3 py-2 sm:gap-4 sm:px-4 sm:py-2.5"
+                className="flex items-center gap-2 rounded-xl border border-white/15 px-2.5 py-2 sm:gap-3.5 sm:px-4 sm:py-2.5"
                 style={{ background: 'rgba(16, 25, 16, 0.82)' }}
               >
+                <div className="flex items-center gap-1 text-[#d9e7d5]">
+                  <Flag className="h-3.5 w-3.5 text-[#4ade80]" />
+                  <span className="font-mono text-xs font-bold leading-none tabular-nums sm:text-sm">
+                    F{advHud.stageOrder}
+                  </span>
+                </div>
+                <div className="h-4 w-px bg-white/15" />
                 <div className="flex items-center gap-1">
                   <KeyRound className="h-4 w-4 text-[#facc15]" />
                   <span className="font-mono text-sm font-bold leading-none tabular-nums text-white sm:text-base">
@@ -1346,7 +1574,7 @@ export default function App() {
               Aventura Pausada
             </h2>
             <p className="mt-1 text-xs text-[#b9ccb4]">
-              Chaves {advHud.keysCollected}/{advHud.totalKeys} · Sementes {advHud.seedsCollected}/{advHud.totalSeeds}
+              {advHud.stageName} · Chaves {advHud.keysCollected}/{advHud.totalKeys} · Sementes {advHud.seedsCollected}/{advHud.totalSeeds}
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -1389,7 +1617,7 @@ export default function App() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-[#b9ccb4]">
-                  Caça ao Tesouro na Estufa
+                  Fase {advHud.stageOrder} · {advHud.stageName}
                   {advHud.isNewRecord ? ' · Novo recorde!' : ''}
                 </p>
                 <h2
@@ -1398,6 +1626,33 @@ export default function App() {
                 >
                   Tesouro Descoberto!
                 </h2>
+                {(() => {
+                  const spec = ADVENTURE_STAGES[advHud.stageId];
+                  const nextTarget = getNextMedalTarget(
+                    advHud.medal,
+                    spec.goldTimeMs,
+                    spec.silverTimeMs,
+                    spec.bronzeTimeMs,
+                  );
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                      {advHud.medal !== 'none' && (
+                        <span
+                          className="inline-flex items-center gap-1 font-bold"
+                          style={{ color: MEDAL_COLOR[advHud.medal] }}
+                        >
+                          <Medal className="h-3.5 w-3.5" />
+                          Medalha de {MEDAL_LABEL[advHud.medal]}
+                        </span>
+                      )}
+                      {nextTarget && (
+                        <span className="font-mono text-[11px] text-[#cfe0cb]">
+                          Meta {nextTarget.label}: {formatTimeMs(nextTarget.timeMs)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <Trophy className="h-9 w-9 shrink-0 text-[#facc15]" />
             </div>
@@ -1429,15 +1684,36 @@ export default function App() {
               <span>Passagens de Giz: {advHud.bridgesBuilt}/{advHud.totalBridges}</span>
             </div>
 
-            <div className="mt-5 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => advEngineRef.current?.restart()}
-                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Jogar novamente
-              </button>
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              {advHud.hasNextStage ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleNextAdventureStage}
+                    className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] px-4 text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    Próxima fase
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => advEngineRef.current?.restart()}
+                    className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 text-sm font-semibold text-white hover:bg-white/10"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Repetir
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => advEngineRef.current?.restart()}
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Jogar novamente
+                </button>
+              )}
               <button
                 type="button"
                 onClick={returnToCover}
@@ -1599,6 +1875,123 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* CHALLENGES & MEDALS MODAL */}
+      {showChallengesModal && (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-4"
+          style={{ background: 'rgba(10, 18, 10, 0.78)' }}
+          onClick={() => setShowChallengesModal(false)}
+        >
+          <div
+            className="relative max-h-[92dvh] w-full max-w-[600px] overflow-y-auto rounded-2xl border border-white/20 p-4 shadow-[0_24px_64px_rgba(0,0,0,0.6)] animate-fade-up sm:p-5"
+            style={{ background: 'rgba(18, 28, 17, 0.97)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3.5 pr-9">
+              <h2
+                className="text-lg font-bold text-white"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                Desafios &amp; Medalhas
+              </h2>
+              <p className="text-xs text-[#b9ccb4]">
+                {doneChallenges} de {challenges.length} desafios concluídos · {saveSnapshot.totalSeeds} sementes acumuladas
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowChallengesModal(false)}
+              aria-label="Fechar desafios"
+              className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white hover:bg-black/70"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              {challenges.map((ch) => {
+                const pct = Math.round((ch.progress / Math.max(1, ch.target)) * 100);
+                return (
+                  <div
+                    key={ch.id}
+                    className={`rounded-xl border p-3 ${
+                      ch.done
+                        ? 'border-[#4ade80]/45 bg-[#1a331d]/70'
+                        : 'border-white/10 bg-white/5'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-xs font-bold text-white">{ch.title}</h3>
+                      {ch.done ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#4ade80]" />
+                      ) : (
+                        <span className="font-mono text-[10px] tabular-nums text-[#b9ccb4]">
+                          {ch.progress}/{ch.target}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-[#c5d6bf]">{ch.desc}</p>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full transition-[width] duration-200"
+                        style={{
+                          width: `${pct}%`,
+                          background: ch.done ? '#4ade80' : '#f59e0b',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 border-t border-white/10 pt-3.5">
+              <h3 className="mb-2 text-xs font-semibold text-[#fde68a]">Melhores medalhas por pista e fase</h3>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] sm:grid-cols-3">
+                {TRACK_LIST.map((tid) => {
+                  const mRace = saveSnapshot.medals[`${tid}_race`] ?? 'none';
+                  const mTime = saveSnapshot.medals[`${tid}_time_trial`] ?? 'none';
+                  const rank: Record<MedalTier, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
+                  const best = rank[mRace] >= rank[mTime] ? mRace : mTime;
+                  return (
+                    <div
+                      key={tid}
+                      className="flex items-center justify-between gap-1.5 rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5"
+                    >
+                      <span className="truncate text-[#e6efe2]">{TRACK_SPECS[tid].shortName}</span>
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold"
+                        style={{ color: MEDAL_COLOR[best] }}
+                      >
+                        <Medal className="h-3 w-3" />
+                        {best === 'none' ? '—' : MEDAL_LABEL[best]}
+                      </span>
+                    </div>
+                  );
+                })}
+                {ADVENTURE_STAGE_LIST.map((sid) => {
+                  const best = saveSnapshot.medals[`adventure_${sid}`] ?? 'none';
+                  return (
+                    <div
+                      key={sid}
+                      className="flex items-center justify-between gap-1.5 rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5"
+                    >
+                      <span className="truncate text-[#e6efe2]">{ADVENTURE_STAGES[sid].shortName}</span>
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold"
+                        style={{ color: MEDAL_COLOR[best] }}
+                      >
+                        <Medal className="h-3 w-3" />
+                        {best === 'none' ? '—' : MEDAL_LABEL[best]}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}
