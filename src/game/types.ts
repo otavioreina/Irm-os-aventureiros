@@ -5,7 +5,7 @@ export type CharacterId = 'ryan' | 'joao';
 export type TrackId = 'tomates' | 'jardim' | 'orquidario';
 export type AdventureStageId = 'estufa' | 'riacho' | 'orquidario_adv';
 export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold';
-export type GameMode = 'race' | 'time_trial' | 'adventure';
+export type GameMode = 'race' | 'time_trial' | 'adventure' | 'bubbles';
 export type GamePhase = 'menu' | 'countdown' | 'playing' | 'paused' | 'finished';
 export type SurfaceType = 'wood' | 'bridge' | 'mud' | 'water' | 'ramp' | 'boost';
 export type CameraMode = 'chase' | 'macro' | 'high';
@@ -166,6 +166,98 @@ export interface AdventureHudSnapshot {
   totalClues: number;
 }
 
+export type BubbleColorId = 'red' | 'yellow' | 'green' | 'blue' | 'purple';
+
+export interface BubbleColorSpec {
+  id: BubbleColorId;
+  name: string;
+  fill: string;
+  highlight: string;
+  rim: string;
+  dark: string;
+}
+
+export const BUBBLE_COLOR_LIST: BubbleColorId[] = ['red', 'yellow', 'green', 'blue', 'purple'];
+
+export const BUBBLE_COLORS: Record<BubbleColorId, BubbleColorSpec> = {
+  red: {
+    id: 'red',
+    name: 'Vermelho',
+    fill: '#ef4444',
+    highlight: '#fecaca',
+    rim: '#fca5a5',
+    dark: '#991b1b',
+  },
+  yellow: {
+    id: 'yellow',
+    name: 'Amarelo',
+    fill: '#f59e0b',
+    highlight: '#fef9c3',
+    rim: '#fde047',
+    dark: '#92400e',
+  },
+  green: {
+    id: 'green',
+    name: 'Verde',
+    fill: '#22c55e',
+    highlight: '#dcfce7',
+    rim: '#86efac',
+    dark: '#14532d',
+  },
+  blue: {
+    id: 'blue',
+    name: 'Azul',
+    fill: '#0ea5e9',
+    highlight: '#e0f2fe',
+    rim: '#7dd3fc',
+    dark: '#0c4a6e',
+  },
+  purple: {
+    id: 'purple',
+    name: 'Roxo',
+    fill: '#a855f7',
+    highlight: '#f3e8ff',
+    rim: '#d8b4fe',
+    dark: '#581c87',
+  },
+};
+
+export const BUBBLE_MEDAL_TARGETS = {
+  gold: 1100,
+  silver: 600,
+  bronze: 250,
+};
+
+export function computeBubbleMedal(score: number): MedalTier {
+  if (score >= BUBBLE_MEDAL_TARGETS.gold) return 'gold';
+  if (score >= BUBBLE_MEDAL_TARGETS.silver) return 'silver';
+  if (score >= BUBBLE_MEDAL_TARGETS.bronze) return 'bronze';
+  return 'none';
+}
+
+export interface BubbleHudSnapshot {
+  phase: 'playing' | 'paused' | 'gameover';
+  characterId: CharacterId;
+  score: number;
+  bestScore: number;
+  isNewRecord: boolean;
+  medal: MedalTier;
+  lives: number;
+  maxLives: number;
+  level: number;
+  combo: number;
+  maxCombo: number;
+  popped: number;
+  seedsEarned: number;
+  targetColor: BubbleColorId;
+  targetProgress: number;
+  targetGoal: number;
+  freezeRemaining: number;
+  powerCharge: number; // 0..100
+  muted: boolean;
+  callout: { id: number; text: string; tone: 'gold' | 'green' | 'blue' | 'red' } | null;
+}
+
 export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   cobra: {
     id: 'cobra',
@@ -315,6 +407,7 @@ export interface SaveData {
   totalSeeds: number;
   bestTimes: Record<string, number>;
   bestLaps: Record<string, number>;
+  bestBubbleScore: number;
   raceWins: Record<string, number>;
   adventureCompleted: AdventureStageId[];
   medals: Record<string, MedalTier>;
@@ -331,6 +424,7 @@ const DEFAULT_SAVE: SaveData = {
   totalSeeds: 0,
   bestTimes: {},
   bestLaps: {},
+  bestBubbleScore: 0,
   raceWins: {},
   adventureCompleted: [],
   medals: {},
@@ -361,6 +455,7 @@ export function loadSaveData(): SaveData {
       totalSeeds: typeof parsed.totalSeeds === 'number' ? parsed.totalSeeds : 0,
       bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
       bestLaps: parsed.bestLaps && typeof parsed.bestLaps === 'object' ? parsed.bestLaps : {},
+      bestBubbleScore: typeof parsed.bestBubbleScore === 'number' ? parsed.bestBubbleScore : 0,
       raceWins: parsed.raceWins && typeof parsed.raceWins === 'object' ? parsed.raceWins : {},
       adventureCompleted,
       medals: parsed.medals && typeof parsed.medals === 'object' ? parsed.medals : {},
@@ -450,6 +545,14 @@ export function evaluateChallenges(save: SaveData): ChallengeStatus[] {
       progress: Math.min(40, seeds),
       target: 40,
       done: seeds >= 40,
+    },
+    {
+      id: 'bubble_master',
+      title: 'Mestre das Bolhas',
+      desc: 'Alcance 600 pontos estourando bolhas coloridas subindo.',
+      progress: Math.min(BUBBLE_MEDAL_TARGETS.silver, save.bestBubbleScore),
+      target: BUBBLE_MEDAL_TARGETS.silver,
+      done: save.bestBubbleScore >= BUBBLE_MEDAL_TARGETS.silver,
     },
   ];
 }

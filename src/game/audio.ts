@@ -351,6 +351,44 @@ export class SoundEngine {
     });
   }
 
+  public playBubblePop(combo = 1, special = false): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const step = Math.min(10, Math.max(0, combo - 1));
+    const baseFreq = (special ? 460 : 320) * Math.pow(1.06, step);
+
+    // Quick soap-membrane pitch sweep pop
+    const osc = this.ctx.createOscillator();
+    osc.type = special ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(baseFreq * 0.85, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 2.15, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.1, now + 0.11);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(special ? 0.24 : 0.2, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (special ? 0.19 : 0.12));
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + (special ? 0.2 : 0.13));
+
+    if (special) {
+      const shimmer = this.ctx.createOscillator();
+      shimmer.type = 'sine';
+      shimmer.frequency.setValueAtTime(baseFreq * 2.5, now + 0.02);
+      shimmer.frequency.exponentialRampToValueAtTime(baseFreq * 3.2, now + 0.16);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.11, now + 0.02);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      shimmer.connect(sg);
+      sg.connect(this.masterGain);
+      shimmer.start(now + 0.02);
+      shimmer.stop(now + 0.21);
+    }
+  }
+
   public dispose(): void {
     try {
       this.engineOsc1?.stop();

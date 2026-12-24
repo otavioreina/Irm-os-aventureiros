@@ -13,6 +13,7 @@ import {
   Flag,
   Flame,
   Gamepad2,
+  Heart,
   KeyRound,
   Lock,
   Medal,
@@ -21,6 +22,7 @@ import {
   Play,
   RotateCcw,
   Search,
+  Snowflake,
   Sprout,
   Trophy,
   Users,
@@ -30,12 +32,16 @@ import {
 } from 'lucide-react';
 import { TouchButton, triggerHaptic, VirtualJoystick } from './components/VirtualJoystick';
 import { AdventureGameEngine } from './game/adventure';
+import { BubbleGameEngine } from './game/bubbles';
 import { GreenhouseGameEngine } from './game/engine';
 import {
   ADVENTURE_STAGE_LIST,
   ADVENTURE_STAGES,
   type AdventureHudSnapshot,
   type AdventureStageId,
+  BUBBLE_COLORS,
+  BUBBLE_MEDAL_TARGETS,
+  type BubbleHudSnapshot,
   CHARACTER_BIBLE,
   CHARACTER_SPECS,
   type CharacterId,
@@ -157,13 +163,37 @@ const INITIAL_ADVENTURE_HUD: AdventureHudSnapshot = {
   totalClues: 2,
 };
 
+const INITIAL_BUBBLE_HUD: BubbleHudSnapshot = {
+  phase: 'playing',
+  characterId: 'ryan',
+  score: 0,
+  bestScore: 0,
+  isNewRecord: false,
+  medal: 'none',
+  lives: 5,
+  maxLives: 5,
+  level: 1,
+  combo: 0,
+  maxCombo: 0,
+  popped: 0,
+  seedsEarned: 0,
+  targetColor: 'red',
+  targetProgress: 0,
+  targetGoal: 4,
+  freezeRemaining: 0,
+  powerCharge: 55,
+  muted: false,
+  callout: null,
+};
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GreenhouseGameEngine | null>(null);
   const advEngineRef = useRef<AdventureGameEngine | null>(null);
+  const bubbleEngineRef = useRef<BubbleGameEngine | null>(null);
 
   const [saveSnapshot, setSaveSnapshot] = useState<SaveData>(() => loadSaveData());
-  const [activeExperience, setActiveExperience] = useState<'cover' | 'racing' | 'adventure'>('cover');
+  const [activeExperience, setActiveExperience] = useState<'cover' | 'racing' | 'adventure' | 'bubbles'>('cover');
   const [menuMode, setMenuMode] = useState<GameMode>('race');
   const [menuCharacter, setMenuCharacter] = useState<CharacterId>(() => loadSaveData().lastCharacter);
   const [menuVehicle, setMenuVehicle] = useState<VehicleId>(() => loadSaveData().lastVehicle);
@@ -175,6 +205,7 @@ export default function App() {
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [advHud, setAdvHud] = useState<AdventureHudSnapshot>(INITIAL_ADVENTURE_HUD);
+  const [bubbleHud, setBubbleHud] = useState<BubbleHudSnapshot>(INITIAL_BUBBLE_HUD);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [touchOverride, setTouchOverride] = useState<boolean | null>(null);
   const [showCardsModal, setShowCardsModal] = useState(false);
@@ -218,7 +249,7 @@ export default function App() {
       });
       engineRef.current = engine;
       engine.launchRace({
-        mode: menuMode === 'adventure' ? 'race' : menuMode,
+        mode: menuMode === 'adventure' || menuMode === 'bubbles' ? 'race' : menuMode,
         trackId: menuTrack,
         vehicleId: menuVehicle,
         characterId: menuCharacter,
@@ -226,6 +257,17 @@ export default function App() {
       return () => {
         engine.dispose();
         engineRef.current = null;
+      };
+    }
+
+    if (activeExperience === 'bubbles') {
+      const bub = new BubbleGameEngine(el, menuCharacter, (snap) => {
+        setBubbleHud(snap);
+      });
+      bubbleEngineRef.current = bub;
+      return () => {
+        bub.dispose();
+        bubbleEngineRef.current = null;
       };
     }
 
@@ -247,7 +289,7 @@ export default function App() {
 
   const currentBestKey =
     menuMode === 'adventure' ? `adventure_${menuStage}` : `${menuTrack}_${menuMode}`;
-  const savedBestTime = saveSnapshot.bestTimes[currentBestKey];
+  const savedBestTime = menuMode === 'bubbles' ? undefined : saveSnapshot.bestTimes[currentBestKey];
   const challenges = evaluateChallenges(saveSnapshot);
   const doneChallenges = challenges.filter((c) => c.done).length;
 
@@ -322,6 +364,14 @@ export default function App() {
         muted: saveSnapshot.muted,
       });
       setActiveExperience('adventure');
+    } else if (menuMode === 'bubbles') {
+      setBubbleHud({
+        ...INITIAL_BUBBLE_HUD,
+        characterId: menuCharacter,
+        bestScore: saveSnapshot.bestBubbleScore,
+        muted: saveSnapshot.muted,
+      });
+      setActiveExperience('bubbles');
     } else {
       setHud({
         ...INITIAL_HUD,
@@ -483,21 +533,29 @@ export default function App() {
               {/* MOBILE / TABLET (< lg): ultra-compact grid, zero clipping */}
               <div className="flex flex-col gap-2.5 lg:hidden">
                 {/* Mode selector */}
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/30 p-1">
-                  {(['race', 'time_trial', 'adventure'] as GameMode[]).map((m) => (
+                <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/30 p-1">
+                  {(['race', 'time_trial', 'adventure', 'bubbles'] as GameMode[]).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setMenuMode(m)}
-                      className={`rounded-lg py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                         menuMode === m
                           ? m === 'adventure'
                             ? 'bg-[#1f8f45] text-white'
-                            : 'bg-[#2e482c] text-white'
+                            : m === 'bubbles'
+                              ? 'bg-[#0284c7] text-white'
+                              : 'bg-[#2e482c] text-white'
                           : 'text-[#b9ccb4]'
                       }`}
                     >
-                      {m === 'race' ? 'Corrida' : m === 'time_trial' ? 'Tempo' : 'Aventura'}
+                      {m === 'race'
+                        ? 'Corrida'
+                        : m === 'time_trial'
+                          ? 'Tempo'
+                          : m === 'adventure'
+                            ? 'Aventura'
+                            : 'Bolhas'}
                     </button>
                   ))}
                 </div>
@@ -537,8 +595,22 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Vehicle & Track OR Adventure Stages */}
-                {menuMode === 'adventure' ? (
+                {/* Vehicle & Track OR Adventure Stages OR Bubbles Preview */}
+                {menuMode === 'bubbles' ? (
+                  <div className="flex flex-col items-center gap-1 rounded-xl border border-sky-300/20 bg-sky-950/35 px-3 py-2 text-center">
+                    <p className="text-[11px] font-semibold text-sky-200">
+                      Estoure as bolhas coloridas subindo e deslize o dedo para combos!
+                    </p>
+                    <p className="text-[10px] text-[#cfe0cb]">
+                      Recorde:{' '}
+                      <span className="font-mono font-bold text-[#fde68a]">
+                        {saveSnapshot.bestBubbleScore} pts
+                      </span>
+                      {' · '}
+                      Cor bônus vale 2× pontos
+                    </p>
+                  </div>
+                ) : menuMode === 'adventure' ? (
                   <div className="flex flex-col gap-1.5">
                     <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/30 p-0.5">
                       {ADVENTURE_STAGE_LIST.map((sid) => {
@@ -687,8 +759,26 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Vehicle & Track OR Adventure Stages */}
-                {menuMode === 'adventure' ? (
+                {/* Vehicle & Track OR Adventure Stages OR Bubbles Preview */}
+                {menuMode === 'bubbles' ? (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-0.5 px-3 text-center">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-sky-200">Bolhas da Estufa</span>
+                      {(saveSnapshot.medals['bubbles'] ?? 'none') !== 'none' && (
+                        <Medal
+                          className="h-3.5 w-3.5"
+                          style={{ color: MEDAL_COLOR[saveSnapshot.medals['bubbles'] ?? 'none'] }}
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#d9e7d5]">
+                      Estoure cores subindo · Arraste para combos · Recorde:{' '}
+                      <span className="font-mono font-bold text-[#fde68a]">
+                        {saveSnapshot.bestBubbleScore} pts
+                      </span>
+                    </p>
+                  </div>
+                ) : menuMode === 'adventure' ? (
                   <div className="flex flex-1 flex-col items-center justify-center gap-1 px-2">
                     <div className="flex items-center gap-1 rounded-lg bg-black/30 p-1">
                       {ADVENTURE_STAGE_LIST.map((sid) => {
@@ -785,9 +875,9 @@ export default function App() {
                 )}
 
                 {/* Mode + Play */}
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <div className="flex items-center gap-1 rounded-lg bg-black/30 p-1">
-                    {(['race', 'time_trial', 'adventure'] as GameMode[]).map((m) => (
+                    {(['race', 'time_trial', 'adventure', 'bubbles'] as GameMode[]).map((m) => (
                       <button
                         key={m}
                         type="button"
@@ -796,11 +886,19 @@ export default function App() {
                           menuMode === m
                             ? m === 'adventure'
                               ? 'bg-[#1f8f45] text-white'
-                              : 'bg-[#2e482c] text-white'
+                              : m === 'bubbles'
+                                ? 'bg-[#0284c7] text-white'
+                                : 'bg-[#2e482c] text-white'
                             : 'text-[#b9ccb4] hover:text-white'
                         }`}
                       >
-                        {m === 'race' ? 'Corrida' : m === 'time_trial' ? 'Tempo' : 'Aventura'}
+                        {m === 'race'
+                          ? 'Corrida'
+                          : m === 'time_trial'
+                            ? 'Tempo'
+                            : m === 'adventure'
+                              ? 'Aventura'
+                              : 'Bolhas'}
                       </button>
                     ))}
                   </div>
@@ -1762,6 +1860,337 @@ export default function App() {
         </div>
       )}
 
+      {/* ─── BUBBLES MODE HUD ─── */}
+      {activeExperience === 'bubbles' && bubbleHud.phase === 'playing' && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 sm:px-5"
+          style={{
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          {/* Top Row */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <div
+                className="flex items-center gap-2 rounded-xl border border-white/15 px-2.5 py-2 sm:gap-3.5 sm:px-3.5"
+                style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+              >
+                <div className="flex flex-col leading-none">
+                  <span className="text-[9px] font-medium text-[#b9ccb4]">Pontos</span>
+                  <span className="font-mono text-base font-extrabold tabular-nums text-white sm:text-xl">
+                    {bubbleHud.score}
+                  </span>
+                </div>
+                <div className="h-5 w-px bg-white/15" />
+                <div className="flex items-center gap-0.5" aria-label={`Vidas: ${bubbleHud.lives}`}>
+                  {Array.from({ length: bubbleHud.maxLives }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${
+                        i < bubbleHud.lives
+                          ? 'fill-[#ef4444] text-[#ef4444]'
+                          : 'text-white/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="hidden h-5 w-px bg-white/15 sm:block" />
+                <span className="hidden font-mono text-xs font-bold tabular-nums text-[#fde68a] sm:inline">
+                  N{bubbleHud.level}
+                </span>
+              </div>
+
+              <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+                <div
+                  className="flex h-8 items-center gap-1 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-white sm:h-9"
+                  style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+                >
+                  <Sprout className="h-3.5 w-3.5 text-[#facc15]" />
+                  <span className="font-mono tabular-nums">{bubbleHud.seedsEarned}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => bubbleEngineRef.current?.toggleMute()}
+                  aria-label={bubbleHud.muted ? 'Ativar som' : 'Silenciar'}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 text-[#eef6e9] sm:h-9 sm:w-9"
+                  style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+                >
+                  {bubbleHud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => bubbleEngineRef.current?.setPaused(true)}
+                  aria-label="Pausar"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 text-[#eef6e9] sm:h-9 sm:w-9"
+                  style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+                >
+                  <Pause className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Target Bonus Color indicator + Freeze badge */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <div
+                className="flex items-center gap-2 rounded-xl border border-white/20 px-3 py-1.5"
+                style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-5 shrink-0 rounded-full border-2 border-white/80 shadow-inner"
+                  style={{
+                    background: `radial-gradient(circle at 32% 30%, ${BUBBLE_COLORS[bubbleHud.targetColor].highlight}, ${BUBBLE_COLORS[bubbleHud.targetColor].fill} 62%, ${BUBBLE_COLORS[bubbleHud.targetColor].dark})`,
+                  }}
+                />
+                <span className="text-[11px] font-bold text-white sm:text-xs">
+                  Bônus 2×: {BUBBLE_COLORS[bubbleHud.targetColor].name}
+                </span>
+                <span className="font-mono text-[10px] font-semibold tabular-nums text-[#fde68a]">
+                  {bubbleHud.targetProgress}/{bubbleHud.targetGoal}
+                </span>
+              </div>
+
+              {bubbleHud.freezeRemaining > 0 && (
+                <div
+                  className="flex items-center gap-1 rounded-xl border border-sky-300/60 px-2.5 py-1.5 text-[11px] font-bold text-sky-100"
+                  style={{ background: 'rgba(12, 74, 110, 0.85)' }}
+                >
+                  <Snowflake className="h-3.5 w-3.5" />
+                  <span className="font-mono tabular-nums">
+                    {bubbleHud.freezeRemaining.toFixed(1)}s
+                  </span>
+                </div>
+              )}
+
+              {bubbleHud.combo >= 3 && (
+                <div
+                  className="rounded-xl border border-[#facc15]/60 px-2.5 py-1.5 font-mono text-[11px] font-bold tabular-nums text-[#fde047]"
+                  style={{ background: 'rgba(42, 32, 10, 0.84)' }}
+                >
+                  Combo {bubbleHud.combo}×
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Center Callout */}
+          <div className="relative flex flex-col items-center justify-center">
+            {bubbleHud.callout && (
+              <div
+                key={bubbleHud.callout.id}
+                className="animate-callout absolute left-1/2 -top-16 whitespace-nowrap text-lg font-extrabold tracking-tight drop-shadow-[0_3px_10px_rgba(0,0,0,0.75)] sm:text-2xl"
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  color:
+                    bubbleHud.callout.tone === 'gold'
+                      ? '#fde047'
+                      : bubbleHud.callout.tone === 'green'
+                        ? '#4ade80'
+                        : bubbleHud.callout.tone === 'red'
+                          ? '#fca5a5'
+                          : '#93c5fd',
+                }}
+              >
+                {bubbleHud.callout.text}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Row: Compact tip + Brother Power Button */}
+          <div className="flex items-end justify-between gap-2">
+            <div
+              className="rounded-lg border border-white/15 px-2.5 py-1 text-[10px] font-medium text-[#e4f0e0] sm:px-3 sm:py-1.5 sm:text-[11px]"
+              style={{ background: 'rgba(16, 25, 16, 0.72)' }}
+            >
+              {showTouchControls
+                ? 'Toque ou arraste para estourar bolhas!'
+                : 'Clique ou arraste nas bolhas · Espaço/Q Poder'}
+            </div>
+
+            <TouchButton
+              onPressChange={(pressed) => {
+                if (pressed) bubbleEngineRef.current?.activatePower();
+              }}
+              disabled={bubbleHud.powerCharge < 100}
+              ariaLabel="Ativar poder nas bolhas"
+              hapticMs={14}
+              className={`pointer-events-auto flex h-14 min-w-[74px] flex-col items-center justify-center rounded-2xl border-2 px-3 text-center shadow-[0_6px_18px_rgba(0,0,0,0.4)] ${
+                bubbleHud.powerCharge >= 100
+                  ? 'border-[#facc15] text-white ring-2 ring-[#facc15]/60'
+                  : 'border-white/20 text-[#d4e0d0] opacity-85'
+              }`}
+              style={{
+                background:
+                  bubbleHud.powerCharge >= 100
+                    ? CHARACTER_SPECS[bubbleHud.characterId].color
+                    : 'rgba(16, 25, 16, 0.85)',
+              }}
+            >
+              {bubbleHud.characterId === 'ryan' ? (
+                <Search className="h-4 w-4" />
+              ) : (
+                <Pencil className="h-4 w-4" />
+              )}
+              <span className="mt-0.5 text-[10px] font-bold leading-none">
+                {bubbleHud.characterId === 'ryan' ? 'Lupa' : 'Giz'}
+              </span>
+              <span className="font-mono text-[9px] tabular-nums opacity-90">
+                {bubbleHud.powerCharge >= 100 ? 'Pronto!' : `${bubbleHud.powerCharge}%`}
+              </span>
+            </TouchButton>
+          </div>
+        </div>
+      )}
+
+      {/* BUBBLES PAUSE OVERLAY */}
+      {activeExperience === 'bubbles' && bubbleHud.phase === 'paused' && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center p-4"
+          style={{ background: 'rgba(10, 18, 10, 0.6)' }}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-[340px] overflow-y-auto rounded-2xl border border-white/15 p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.45)] animate-fade-up"
+            style={{ background: 'rgba(18, 28, 17, 0.95)' }}
+          >
+            <h2
+              className="text-2xl font-bold text-white"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Bolhas Pausadas
+            </h2>
+            <p className="mt-1 text-xs text-[#b9ccb4]">
+              {bubbleHud.score} pontos · Nível {bubbleHud.level} · {bubbleHud.popped} estouradas
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => bubbleEngineRef.current?.setPaused(false)}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Continuar
+              </button>
+              <button
+                type="button"
+                onClick={() => bubbleEngineRef.current?.restart()}
+                className="h-10 rounded-xl border border-white/15 bg-white/5 text-sm font-semibold text-white hover:bg-white/10"
+              >
+                Reiniciar bolhas
+              </button>
+              <button
+                type="button"
+                onClick={returnToCover}
+                className="h-10 rounded-xl text-sm font-medium text-[#b9ccb4] hover:text-white"
+              >
+                Voltar à capa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BUBBLES GAME OVER OVERLAY */}
+      {activeExperience === 'bubbles' && bubbleHud.phase === 'gameover' && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center p-4"
+          style={{ background: 'rgba(10, 18, 10, 0.65)' }}
+        >
+          <div
+            className="max-h-[92dvh] w-full max-w-[420px] overflow-y-auto rounded-2xl border border-white/15 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.5)] animate-fade-up sm:p-6"
+            style={{ background: 'rgba(18, 28, 17, 0.96)' }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-[#b9ccb4]">
+                  Bolhas da Estufa
+                  {bubbleHud.isNewRecord ? ' · Novo recorde!' : ''}
+                </p>
+                <h2
+                  className="mt-1 text-2xl font-extrabold text-white sm:text-3xl"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {bubbleHud.score} pontos
+                </h2>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  {bubbleHud.medal !== 'none' && (
+                    <span
+                      className="inline-flex items-center gap-1 font-bold"
+                      style={{ color: MEDAL_COLOR[bubbleHud.medal] }}
+                    >
+                      <Medal className="h-3.5 w-3.5" />
+                      Medalha de {MEDAL_LABEL[bubbleHud.medal]}
+                    </span>
+                  )}
+                  {bubbleHud.medal !== 'gold' && (
+                    <span className="font-mono text-[11px] text-[#cfe0cb]">
+                      Meta{' '}
+                      {bubbleHud.medal === 'silver'
+                        ? `Ouro: ${BUBBLE_MEDAL_TARGETS.gold}`
+                        : bubbleHud.medal === 'bronze'
+                          ? `Prata: ${BUBBLE_MEDAL_TARGETS.silver}`
+                          : `Bronze: ${BUBBLE_MEDAL_TARGETS.bronze}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <Trophy
+                className={`h-9 w-9 shrink-0 ${
+                  bubbleHud.medal === 'gold' || bubbleHud.isNewRecord
+                    ? 'text-[#facc15]'
+                    : 'text-[#9bb396]'
+                }`}
+              />
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-white/10 py-3 text-center">
+              <div>
+                <div className="text-[11px] text-[#b9ccb4]">Recorde</div>
+                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white sm:text-base">
+                  {bubbleHud.bestScore}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#b9ccb4]">Combo máx.</div>
+                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#fde68a] sm:text-base">
+                  {bubbleHud.maxCombo}×
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#b9ccb4]">Sementes</div>
+                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#4ade80] sm:text-base">
+                  +{bubbleHud.seedsEarned}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center justify-center gap-3 text-xs text-[#cfe0cb]">
+              <span>Estouradas: {bubbleHud.popped}</span>
+              <span aria-hidden="true">·</span>
+              <span>Nível alcançado: {bubbleHud.level}</span>
+            </div>
+
+            <div className="mt-5 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => bubbleEngineRef.current?.restart()}
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Jogar novamente
+              </button>
+              <button
+                type="button"
+                onClick={returnToCover}
+                className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white hover:bg-white/10"
+              >
+                Capa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* CHARACTERS GALLERY MODAL */}
       {showCardsModal && (
         <div
@@ -2026,6 +2455,21 @@ export default function App() {
                     </div>
                   );
                 })}
+                {(() => {
+                  const best = saveSnapshot.medals['bubbles'] ?? 'none';
+                  return (
+                    <div className="flex items-center justify-between gap-1.5 rounded-lg border border-sky-300/20 bg-sky-950/30 px-2.5 py-1.5">
+                      <span className="truncate text-[#e6efe2]">Bolhas</span>
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold"
+                        style={{ color: MEDAL_COLOR[best] }}
+                      >
+                        <Medal className="h-3 w-3" />
+                        {best === 'none' ? '—' : MEDAL_LABEL[best]}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
