@@ -156,6 +156,7 @@ export class GreenhouseGameEngine {
   };
 
   private touchInput: Partial<InputState> = {};
+  private touchSteer = 0;
 
   constructor(container: HTMLElement, onHud: (snap: HudSnapshot) => void) {
     this.container = container;
@@ -332,6 +333,8 @@ export class GreenhouseGameEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearInputs);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   private handleResize = (): void => {
@@ -385,6 +388,26 @@ export class GreenhouseGameEngine {
     }
     this.touchInput[key] = pressed;
   }
+
+  public setTouchSteer(val: number): void {
+    this.sound.unlock();
+    this.touchSteer = THREE.MathUtils.clamp(val, -1, 1);
+  }
+
+  public clearInputs = (): void => {
+    this.input.throttle = false;
+    this.input.brake = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.turbo = false;
+    this.input.jumpPressed = false;
+    this.touchInput = {};
+    this.touchSteer = 0;
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) this.clearInputs();
+  };
 
   private clearRacers(): void {
     for (const r of this.racers) {
@@ -675,6 +698,7 @@ export class GreenhouseGameEngine {
 
   public setPaused(paused: boolean): void {
     if (paused && this.phase === 'playing') {
+      this.clearInputs();
       this.phase = 'paused';
       this.sound.setDrivingActive(false);
       this.emitHud();
@@ -754,7 +778,8 @@ export class GreenhouseGameEngine {
     const rt = this.input.right || Boolean(this.touchInput.right);
     const turboBtn = this.input.turbo || Boolean(this.touchInput.turbo);
 
-    const steerInput = (lt ? 1 : 0) - (rt ? 1 : 0);
+    const kbdSteer = (lt ? 1 : 0) - (rt ? 1 : 0);
+    const steerInput = THREE.MathUtils.clamp(kbdSteer - this.touchSteer, -1, 1);
     p.steerVisual = THREE.MathUtils.damp(p.steerVisual, steerInput * 0.45, 11, dt);
 
     // Surface properties
@@ -1530,6 +1555,8 @@ export class GreenhouseGameEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearInputs);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.clearRacers();
     this.track.dispose();

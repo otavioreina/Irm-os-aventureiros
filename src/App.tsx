@@ -3,16 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpFromLine,
   Camera,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Flag,
   Flame,
+  Gamepad2,
   KeyRound,
   Lock,
   Medal,
@@ -28,6 +28,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { TouchButton, triggerHaptic, VirtualJoystick } from './components/VirtualJoystick';
 import { AdventureGameEngine } from './game/adventure';
 import { GreenhouseGameEngine } from './game/engine';
 import {
@@ -175,16 +176,34 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [advHud, setAdvHud] = useState<AdventureHudSnapshot>(INITIAL_ADVENTURE_HUD);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [touchOverride, setTouchOverride] = useState<boolean | null>(null);
   const [showCardsModal, setShowCardsModal] = useState(false);
   const [showChallengesModal, setShowChallengesModal] = useState(false);
   const [modalTab, setModalTab] = useState<'keyart' | 'bible' | 'concept'>('keyart');
 
   useEffect(() => {
-    setIsTouchDevice(
-      typeof window !== 'undefined' &&
-        (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window),
-    );
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    const compute = () => {
+      const coarse = Boolean(mq?.matches);
+      const touchApi = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
+      const narrow = window.innerWidth <= 900;
+      setIsTouchDevice(coarse || touchApi || narrow);
+    };
+    compute();
+    mq?.addEventListener?.('change', compute);
+    window.addEventListener('resize', compute);
+    return () => {
+      mq?.removeEventListener?.('change', compute);
+      window.removeEventListener('resize', compute);
+    };
   }, []);
+
+  const showTouchControls = touchOverride ?? isTouchDevice;
+
+  useEffect(() => {
+    advEngineRef.current?.setTouchMode(showTouchControls);
+  }, [showTouchControls, activeExperience]);
 
   // Mount exactly one WebGL engine ONLY while playing Racing or Adventure.
   // The Cover screen stays instant, crisp, and battery-friendly on both mobile & web.
@@ -219,6 +238,7 @@ export default function App() {
       menuStage,
     );
     advEngineRef.current = adv;
+    adv.setTouchMode(showTouchControls);
     return () => {
       adv.dispose();
       advEngineRef.current = null;
@@ -324,19 +344,31 @@ export default function App() {
     setActiveExperience('cover');
   };
 
-  const handleTouch = (
-    key: 'throttle' | 'brake' | 'left' | 'right' | 'turbo' | 'jumpPressed',
-    pressed: boolean,
-  ) => {
-    engineRef.current?.setTouchControl(key, pressed);
-  };
+  const handleTouch = useCallback(
+    (
+      key: 'throttle' | 'brake' | 'left' | 'right' | 'turbo' | 'jumpPressed',
+      pressed: boolean,
+    ) => {
+      engineRef.current?.setTouchControl(key, pressed);
+    },
+    [],
+  );
 
-  const handleAdvTouch = (
-    key: 'up' | 'down' | 'left' | 'right' | 'jumpPressed',
-    pressed: boolean,
-  ) => {
-    advEngineRef.current?.setTouchControl(key, pressed);
-  };
+  const handleRaceSteer = useCallback((x: number) => {
+    engineRef.current?.setTouchSteer(x);
+  }, []);
+
+  const handleAdvJoystick = useCallback((x: number, y: number) => {
+    advEngineRef.current?.setMoveVector(x, y);
+  }, []);
+
+  const handleAdvJump = useCallback((pressed: boolean) => {
+    advEngineRef.current?.setTouchControl('jumpPressed', pressed);
+  }, []);
+
+  const handleToggleTouchControls = useCallback(() => {
+    setTouchOverride((prev) => !(prev ?? isTouchDevice));
+  }, [isTouchDevice]);
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-[#162214] text-[#f7f4ec]">
@@ -845,6 +877,18 @@ export default function App() {
               </div>
               <button
                 type="button"
+                onClick={handleToggleTouchControls}
+                aria-label={showTouchControls ? 'Ocultar controles na tela' : 'Mostrar controles na tela'}
+                title={showTouchControls ? 'Ocultar controles touch' : 'Mostrar controles touch'}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                  showTouchControls ? 'border-[#4ade80]/60 text-[#4ade80]' : 'border-white/15 text-[#eef6e9]'
+                }`}
+                style={{ background: 'rgba(16, 25, 16, 0.8)' }}
+              >
+                <Gamepad2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={() => engineRef.current?.cycleCamera()}
                 aria-label="Trocar câmera"
                 title="Câmera (C)"
@@ -916,20 +960,23 @@ export default function App() {
             )}
           </div>
 
-          {/* Bottom Row — zero overlap on mobile portrait & wide desktop */}
+          {/* Bottom Row — analog steering & multi-touch pedals on mobile, clean hints on desktop */}
           <div className="flex items-end justify-between gap-2 sm:gap-4">
-            {isTouchDevice ? (
-              <div className="pointer-events-auto flex flex-col gap-2">
-                {/* Compact Power Button above steering pad on touch */}
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.activatePower()}
+            {showTouchControls ? (
+              <div className="pointer-events-auto flex flex-col items-start gap-2">
+                {/* Compact Power Button above steering slider */}
+                <TouchButton
+                  onPressChange={(pressed) => {
+                    if (pressed) engineRef.current?.activatePower();
+                  }}
                   disabled={hud.powerCharge < 100 && !hud.powerActive}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                  ariaLabel="Ativar poder"
+                  hapticMs={14}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-bold ${
                     hud.powerActive
                       ? 'border-[#fde047] bg-[#f59e0b]/90 text-[#1a1608]'
                       : hud.powerCharge >= 100
-                        ? 'border-white/55 text-white'
+                        ? 'border-white/65 text-white ring-2 ring-[#facc15]/50'
                         : 'border-white/15 text-[#c7d7c2] opacity-85'
                   }`}
                   style={{
@@ -938,7 +985,7 @@ export default function App() {
                         ? undefined
                         : hud.powerCharge >= 100
                           ? CHARACTER_SPECS[hud.characterId].color
-                          : 'rgba(16, 25, 16, 0.8)',
+                          : 'rgba(16, 25, 16, 0.82)',
                   }}
                 >
                   {hud.characterId === 'ryan' ? (
@@ -946,35 +993,21 @@ export default function App() {
                   ) : (
                     <Pencil className="h-3.5 w-3.5" />
                   )}
-                  <span>{hud.powerActive ? 'Ativo' : `${CHARACTER_SPECS[hud.characterId].powerShort} ${hud.powerCharge}%`}</span>
-                </button>
+                  <span>
+                    {hud.powerActive
+                      ? 'Ativo'
+                      : `${CHARACTER_SPECS[hud.characterId].powerShort} ${hud.powerCharge}%`}
+                  </span>
+                </TouchButton>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onPointerDown={() => handleTouch('left', true)}
-                    onPointerUp={() => handleTouch('left', false)}
-                    onPointerLeave={() => handleTouch('left', false)}
-                    onPointerCancel={() => handleTouch('left', false)}
-                    aria-label="Virar à esquerda"
-                    className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 text-white active:scale-95"
-                    style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                  >
-                    <ChevronLeft className="h-7 w-7" />
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => handleTouch('right', true)}
-                    onPointerUp={() => handleTouch('right', false)}
-                    onPointerLeave={() => handleTouch('right', false)}
-                    onPointerCancel={() => handleTouch('right', false)}
-                    aria-label="Virar à direita"
-                    className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 text-white active:scale-95"
-                    style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                  >
-                    <ChevronRight className="h-7 w-7" />
-                  </button>
-                </div>
+                <VirtualJoystick
+                  axisMode="x"
+                  size={134}
+                  knobSize={50}
+                  accentColor={CHARACTER_SPECS[hud.characterId].color}
+                  label="Volante analógico"
+                  onChange={handleRaceSteer}
+                />
               </div>
             ) : (
               <div
@@ -1034,7 +1067,7 @@ export default function App() {
                 </div>
               </div>
 
-              {!isTouchDevice && (
+              {!showTouchControls && (
                 <button
                   type="button"
                   onClick={() => engineRef.current?.activatePower()}
@@ -1069,43 +1102,47 @@ export default function App() {
                 </button>
               )}
 
-              {isTouchDevice && (
-                <div className="pointer-events-auto flex items-end gap-2">
-                  <button
-                    type="button"
-                    onPointerDown={() => handleTouch('brake', true)}
-                    onPointerUp={() => handleTouch('brake', false)}
-                    onPointerLeave={() => handleTouch('brake', false)}
-                    onPointerCancel={() => handleTouch('brake', false)}
-                    aria-label="Frear"
-                    className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/20 text-white active:scale-95"
-                    style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                  >
-                    <ArrowDown className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => handleTouch('turbo', true)}
-                    onPointerUp={() => handleTouch('turbo', false)}
-                    onPointerLeave={() => handleTouch('turbo', false)}
-                    onPointerCancel={() => handleTouch('turbo', false)}
-                    aria-label="Turbo"
-                    className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#facc15]/50 text-[#facc15] active:scale-95"
-                    style={{ background: 'rgba(32, 26, 10, 0.82)' }}
-                  >
-                    <Flame className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => handleTouch('throttle', true)}
-                    onPointerUp={() => handleTouch('throttle', false)}
-                    onPointerLeave={() => handleTouch('throttle', false)}
-                    onPointerCancel={() => handleTouch('throttle', false)}
-                    aria-label="Acelerar"
-                    className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#4ade80]/55 bg-[#16a34a]/85 text-white active:scale-95"
-                  >
-                    <ArrowUp className="h-7 w-7" />
-                  </button>
+              {showTouchControls && (
+                <div className="pointer-events-auto flex flex-col items-end gap-2">
+                  <div className="flex items-center gap-2">
+                    <TouchButton
+                      onPressChange={(p) => handleTouch('brake', p)}
+                      ariaLabel="Frear"
+                      hapticMs={6}
+                      className="flex h-11 w-11 items-center justify-center rounded-full border border-white/25 text-white"
+                      style={{ background: 'rgba(16, 25, 16, 0.82)' }}
+                    >
+                      <ArrowDown className="h-5 w-5" />
+                    </TouchButton>
+                    <TouchButton
+                      onPressChange={(p) => handleTouch('jumpPressed', p)}
+                      ariaLabel="Pular"
+                      hapticMs={10}
+                      className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-300/50 text-sky-100"
+                      style={{ background: 'rgba(14, 32, 48, 0.82)' }}
+                    >
+                      <ArrowUpFromLine className="h-4 w-4" />
+                    </TouchButton>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <TouchButton
+                      onPressChange={(p) => handleTouch('turbo', p)}
+                      ariaLabel="Turbo"
+                      hapticMs={12}
+                      className="flex h-12 w-12 items-center justify-center rounded-full border border-[#facc15]/60 text-[#facc15]"
+                      style={{ background: 'rgba(34, 28, 10, 0.84)' }}
+                    >
+                      <Flame className="h-5 w-5" />
+                    </TouchButton>
+                    <TouchButton
+                      onPressChange={(p) => handleTouch('throttle', p)}
+                      ariaLabel="Acelerar"
+                      hapticMs={6}
+                      className="flex h-15 w-15 items-center justify-center rounded-full border-2 border-[#4ade80]/75 bg-[#16a34a]/88 text-white shadow-[0_6px_18px_rgba(0,0,0,0.4)]"
+                    >
+                      <ArrowUp className="h-7 w-7" />
+                    </TouchButton>
+                  </div>
                 </div>
               )}
             </div>
@@ -1335,6 +1372,18 @@ export default function App() {
               <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
+                  onClick={handleToggleTouchControls}
+                  aria-label={showTouchControls ? 'Ocultar controles na tela' : 'Mostrar controles na tela'}
+                  title={showTouchControls ? 'Ocultar controles touch' : 'Mostrar controles touch'}
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                    showTouchControls ? 'border-[#4ade80]/60 text-[#4ade80]' : 'border-white/15 text-[#eef6e9]'
+                  }`}
+                  style={{ background: 'rgba(16, 25, 16, 0.82)' }}
+                >
+                  <Gamepad2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowCardsModal(true)}
                   aria-label="Fichas dos personagens"
                   className="flex h-8 items-center gap-1.5 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-[#eef6e9] sm:h-9"
@@ -1406,60 +1455,18 @@ export default function App() {
             )}
           </div>
 
-          {/* Bottom Row */}
+          {/* Bottom Row — 360° analog VirtualJoystick + multi-touch action arc */}
           <div className="flex items-end justify-between gap-2 sm:gap-4">
-            {isTouchDevice ? (
-              <div className="pointer-events-auto grid grid-cols-3 gap-1">
-                <div />
-                <button
-                  type="button"
-                  onPointerDown={() => handleAdvTouch('up', true)}
-                  onPointerUp={() => handleAdvTouch('up', false)}
-                  onPointerLeave={() => handleAdvTouch('up', false)}
-                  onPointerCancel={() => handleAdvTouch('up', false)}
-                  aria-label="Mover para frente"
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 text-white active:scale-95"
-                  style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                >
-                  <ArrowUp className="h-5 w-5" />
-                </button>
-                <div />
-                <button
-                  type="button"
-                  onPointerDown={() => handleAdvTouch('left', true)}
-                  onPointerUp={() => handleAdvTouch('left', false)}
-                  onPointerLeave={() => handleAdvTouch('left', false)}
-                  onPointerCancel={() => handleAdvTouch('left', false)}
-                  aria-label="Mover para esquerda"
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 text-white active:scale-95"
-                  style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => handleAdvTouch('down', true)}
-                  onPointerUp={() => handleAdvTouch('down', false)}
-                  onPointerLeave={() => handleAdvTouch('down', false)}
-                  onPointerCancel={() => handleAdvTouch('down', false)}
-                  aria-label="Mover para trás"
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 text-white active:scale-95"
-                  style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                >
-                  <ArrowDown className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => handleAdvTouch('right', true)}
-                  onPointerUp={() => handleAdvTouch('right', false)}
-                  onPointerLeave={() => handleAdvTouch('right', false)}
-                  onPointerCancel={() => handleAdvTouch('right', false)}
-                  aria-label="Mover para direita"
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 text-white active:scale-95"
-                  style={{ background: 'rgba(16, 25, 16, 0.78)' }}
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
+            {showTouchControls ? (
+              <div className="pointer-events-auto pb-1 pl-0.5">
+                <VirtualJoystick
+                  axisMode="xy"
+                  size={132}
+                  knobSize={52}
+                  accentColor={CHARACTER_SPECS[advHud.activeBrother].color}
+                  label={`Mover ${CHARACTER_SPECS[advHud.activeBrother].name}`}
+                  onChange={handleAdvJoystick}
+                />
               </div>
             ) : (
               <div
@@ -1477,13 +1484,15 @@ export default function App() {
             )}
 
             <div className="pointer-events-auto flex flex-col items-end gap-2 sm:flex-row sm:items-end sm:gap-2.5">
-              {/* Brother Swap Button (Tab) */}
-              <button
-                type="button"
-                onClick={() => advEngineRef.current?.swapBrother()}
-                aria-label="Trocar de irmão"
-                className="flex items-center gap-2 rounded-xl border border-white/20 px-2.5 py-1.5 text-left transition-colors hover:border-white/45 active:scale-[0.97] sm:py-2"
-                style={{ background: 'rgba(16, 25, 16, 0.85)' }}
+              {/* Brother Swap Button (instant TouchButton on touch, crisp button on desktop) */}
+              <TouchButton
+                onPressChange={(pressed) => {
+                  if (pressed) advEngineRef.current?.swapBrother();
+                }}
+                ariaLabel="Trocar de irmão"
+                hapticMs={12}
+                className="flex items-center gap-2 rounded-xl border border-white/25 px-2.5 py-1.5 text-left hover:border-white/45 sm:py-2"
+                style={{ background: 'rgba(16, 25, 16, 0.86)' }}
               >
                 <div className="flex items-center -space-x-1.5">
                   {CHARACTER_LIST.map((cid) => {
@@ -1510,47 +1519,74 @@ export default function App() {
                     {CHARACTER_SPECS[advHud.activeBrother].name}
                   </span>
                   <span className="block text-[9px] text-[#b9ccb4] sm:text-[10px]">
-                    Trocar (Tab)
+                    {showTouchControls ? 'Trocar' : 'Trocar (Tab)'}
                   </span>
                 </span>
-              </button>
+              </TouchButton>
 
-              <div className="flex items-center gap-2">
-                {isTouchDevice && (
-                  <button
-                    type="button"
-                    onPointerDown={() => handleAdvTouch('jumpPressed', true)}
-                    onPointerUp={() => handleAdvTouch('jumpPressed', false)}
-                    onPointerCancel={() => handleAdvTouch('jumpPressed', false)}
-                    aria-label="Pular"
-                    className="flex h-12 items-center justify-center rounded-xl border border-white/25 px-3.5 text-xs font-bold text-white active:scale-95"
-                    style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+              <div className="flex items-end gap-2.5">
+                {showTouchControls && (
+                  <TouchButton
+                    onPressChange={handleAdvJump}
+                    ariaLabel="Pular"
+                    hapticMs={10}
+                    className="flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 border-white/30 text-white shadow-[0_6px_16px_rgba(0,0,0,0.38)]"
+                    style={{ background: 'rgba(16, 25, 16, 0.86)' }}
                   >
-                    Pular
-                  </button>
+                    <ArrowUpFromLine className="h-5 w-5" />
+                    <span className="mt-0.5 text-[9px] font-bold leading-none">Pular</span>
+                  </TouchButton>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => advEngineRef.current?.useBrotherPower()}
-                  className={`flex h-12 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all active:scale-[0.97] whitespace-nowrap sm:h-[52px] sm:px-3.5 ${
-                    advHud.canUsePowerHere
-                      ? 'border-[#facc15] text-white ring-2 ring-[#facc15]/55'
-                      : 'border-white/20 text-[#eef6e9] hover:border-white/40'
-                  }`}
+                <TouchButton
+                  onPressChange={(pressed) => {
+                    if (pressed) {
+                      triggerHaptic(14);
+                      advEngineRef.current?.useBrotherPower();
+                    }
+                  }}
+                  ariaLabel={advHud.powerLabel}
+                  hapticMs={0}
+                  className={
+                    showTouchControls
+                      ? `flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 text-center shadow-[0_6px_20px_rgba(0,0,0,0.45)] ${
+                          advHud.canUsePowerHere
+                            ? 'border-[#facc15] text-white ring-2 ring-[#facc15]/65'
+                            : 'border-white/30 text-[#eef6e9]'
+                        }`
+                      : `flex h-12 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap sm:h-[52px] sm:px-3.5 ${
+                          advHud.canUsePowerHere
+                            ? 'border-[#facc15] text-white ring-2 ring-[#facc15]/55'
+                            : 'border-white/20 text-[#eef6e9] hover:border-white/40'
+                        }`
+                  }
                   style={{
-                    background: advHud.canUsePowerHere
-                      ? CHARACTER_SPECS[advHud.activeBrother].color
-                      : 'rgba(16, 25, 16, 0.85)',
+                    background:
+                      advHud.canUsePowerHere || showTouchControls
+                        ? CHARACTER_SPECS[advHud.activeBrother].color
+                        : 'rgba(16, 25, 16, 0.85)',
+                    opacity: showTouchControls && !advHud.canUsePowerHere ? 0.88 : 1,
                   }}
                 >
                   {advHud.activeBrother === 'ryan' ? (
-                    <Search className="h-4 w-4 shrink-0" />
+                    <Search className={showTouchControls ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
                   ) : (
-                    <Pencil className="h-4 w-4 shrink-0" />
+                    <Pencil className={showTouchControls ? 'h-5 w-5 shrink-0' : 'h-4 w-4 shrink-0'} />
                   )}
-                  <span>{advHud.powerLabel}</span>
-                </button>
+                  <span
+                    className={
+                      showTouchControls
+                        ? 'mt-0.5 text-[9px] font-bold leading-tight'
+                        : ''
+                    }
+                  >
+                    {showTouchControls
+                      ? advHud.activeBrother === 'ryan'
+                        ? 'Lupa'
+                        : 'Giz'
+                      : advHud.powerLabel}
+                  </span>
+                </TouchButton>
               </div>
             </div>
           </div>

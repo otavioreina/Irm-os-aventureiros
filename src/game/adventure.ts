@@ -334,6 +334,11 @@ export class AdventureGameEngine {
   private frameId = 0;
   private disposed = false;
 
+  private touchMode = false;
+  private analogX = 0;
+  private analogY = 0;
+  private jumpBuffer = 0;
+
   private input = {
     up: false,
     down: false,
@@ -434,6 +439,8 @@ export class AdventureGameEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearInputs);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.emitHud();
     this.lastTs = performance.now();
@@ -1030,10 +1037,46 @@ export class AdventureGameEngine {
     if (c === 'KeyD' || c === 'ArrowRight') this.input.right = false;
   };
 
+  public setTouchMode(enabled: boolean): void {
+    if (this.touchMode === enabled) return;
+    this.touchMode = enabled;
+    this.emitHud();
+  }
+
+  public setMoveVector(x: number, y: number): void {
+    this.sound.unlock();
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      this.analogX = x / len;
+      this.analogY = y / len;
+    } else {
+      this.analogX = x;
+      this.analogY = y;
+    }
+  }
+
+  public clearInputs = (): void => {
+    this.input.up = false;
+    this.input.down = false;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.jumpPressed = false;
+    this.analogX = 0;
+    this.analogY = 0;
+    this.jumpBuffer = 0;
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) this.clearInputs();
+  };
+
   public setTouchControl(key: 'up' | 'down' | 'left' | 'right' | 'jumpPressed', pressed: boolean): void {
     this.sound.unlock();
     if (key === 'jumpPressed') {
-      if (pressed) this.input.jumpPressed = true;
+      if (pressed) {
+        this.input.jumpPressed = true;
+        this.jumpBuffer = 0.14;
+      }
       return;
     }
     this.input[key] = pressed;
@@ -1051,6 +1094,7 @@ export class AdventureGameEngine {
 
   public setPaused(p: boolean): void {
     if (this.phase === 'victory') return;
+    if (p) this.clearInputs();
     this.phase = p ? 'paused' : 'playing';
     this.lastTs = performance.now();
     this.emitHud();
@@ -1211,24 +1255,32 @@ export class AdventureGameEngine {
     const active = this.brothers[this.activeId];
     const partner = this.brothers[this.activeId === 'ryan' ? 'joao' : 'ryan'];
 
-    // Player movement
-    const mx = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
-    const mz = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
-    const moving = this.phase === 'playing' && (mx !== 0 || mz !== 0);
-    const moveSpeed = 9.4;
+    // Player movement — blends analog 360° touch stick seamlessly with WASD/Arrows
+    const kbdX = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
+    const kbdZ = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
+    let mx = kbdX + this.analogX;
+    let mz = kbdZ + this.analogY;
+    const rawLen = Math.hypot(mx, mz);
+    if (rawLen > 1) {
+      mx /= rawLen;
+      mz /= rawLen;
+    }
+    const moveMag = Math.min(1, rawLen);
+    const moving = this.phase === 'playing' && moveMag > 0.04;
+    const moveSpeed = 9.6 * moveMag;
 
     if (moving) {
-      const len = Math.hypot(mx, mz);
-      const nx = mx / len;
-      const nz = mz / len;
+      const dirLen = Math.hypot(mx, mz) || 1;
+      const nx = mx / dirLen;
+      const nz = mz / dirLen;
       active.x += nx * moveSpeed * dt;
       active.z += nz * moveSpeed * dt;
       const targetYaw = Math.atan2(-nx, -nz);
       let dyaw = targetYaw - active.yaw;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      active.yaw += dyaw * Math.min(1, dt * 12);
-      active.walkCycle += dt * 12;
+      active.yaw += dyaw * Math.min(1, dt * 14);
+      active.walkCycle += dt * (7.5 + 6.0 * moveMag);
     } else {
       active.walkCycle = 0;
     }
@@ -1251,17 +1303,24 @@ export class AdventureGameEngine {
       }
     }
 
-    // Coyote jump
+    // Coyote jump + input buffering so mobile taps always feel crisp
     if (active.onGround) active.coyote = 0.14;
     else active.coyote = Math.max(0, active.coyote - dt);
 
-    if (this.input.jumpPressed && active.coyote > 0 && this.phase === 'playing') {
+    if (this.input.jumpPressed) {
+      this.jumpBuffer = 0.14;
+      this.input.jumpPressed = false;
+    } else {
+      this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    }
+
+    if (this.jumpBuffer > 0 && active.coyote > 0 && this.phase === 'playing') {
       active.vy = 10.6;
       active.onGround = false;
       active.coyote = 0;
+      this.jumpBuffer = 0;
       this.sound.playJump(false);
     }
-    this.input.jumpPressed = false;
 
     const floorY = this.getFloorHeightAt(active.x, active.z, active.y);
     active.vy -= 26 * dt;
@@ -1362,7 +1421,7 @@ export class AdventureGameEngine {
           }
           this.sound.playLapFanfare(false);
           this.particles.emitBurst(k.x, k.y, k.z, 0xfacc15, 22, 6.0);
-          this.triggerCallout(`Chave Dourada ${keysFound}/3!`, 'gold');
+          this.triggerCallout(`Chave Dourada ${keysFound}/${this.keys.length}!`, 'gold');
           this.emitHud();
         }
       }
@@ -1431,10 +1490,11 @@ export class AdventureGameEngine {
     this.syncBrotherVisual(active, dt, moving);
     this.syncBrotherVisual(partner, dt, distP > 2.4);
 
-    // Smooth camera chase behind active brother
-    this._tmpV.set(active.x, active.y + 8.6, active.z + 12.6);
+    // Smooth camera chase behind active brother (pulled back gently on portrait mobile)
+    const portraitPull = this.camera.aspect < 0.85 ? (0.85 - this.camera.aspect) * 4.5 : 0;
+    this._tmpV.set(active.x, active.y + 8.6 + portraitPull * 0.65, active.z + 12.6 + portraitPull);
     this._camPos.lerp(this._tmpV, 1 - Math.exp(-5.5 * dt));
-    this._tmpV.set(active.x, active.y + 1.0, active.z - 0.8);
+    this._tmpV.set(active.x, active.y + 0.8, active.z - 1.2);
     this._camLook.lerp(this._tmpV, 1 - Math.exp(-7.5 * dt));
     this.camera.position.copy(this._camPos);
     if (this.screenShake > 0.01) {
@@ -1497,13 +1557,21 @@ export class AdventureGameEngine {
     const b = this.brothers[this.activeId];
     if (this.clues.some((c) => !c.revealed && Math.hypot(b.x - c.x, b.z - c.z) < 6.5)) {
       return this.activeId === 'ryan'
-        ? 'Aperte Q para revelar a chave com a Lupa!'
-        : 'Troque para o Ryan (Tab) para usar a Lupa aqui!';
+        ? this.touchMode
+          ? 'Toque na Lupa para revelar a chave!'
+          : 'Aperte Q para revelar a chave com a Lupa!'
+        : this.touchMode
+          ? 'Toque em Trocar para usar a Lupa do Ryan!'
+          : 'Troque para o Ryan (Tab) para usar a Lupa aqui!';
     }
     if (this.chalkSlots.some((s) => !s.built && Math.hypot(b.x - s.x, b.z - s.z) < 8.8)) {
       return this.activeId === 'joao'
-        ? 'Aperte Q para desenhar a passagem mágica!'
-        : 'Troque para o João (Tab) para desenhar com o Giz Mágico!';
+        ? this.touchMode
+          ? 'Toque no Giz Mágico para criar a passagem!'
+          : 'Aperte Q para desenhar a passagem mágica!'
+        : this.touchMode
+          ? 'Toque em Trocar para usar o Giz do João!'
+          : 'Troque para o João (Tab) para desenhar com o Giz Mágico!';
     }
     const remaining = this.keys.length - keysFound;
     if (this.stageId === 'estufa') {
@@ -1536,7 +1604,14 @@ export class AdventureGameEngine {
       clueRevealActive: this.clueRevealTimer > 0,
       hint: this.computeHint(),
       canUsePowerHere: this.canUsePowerNear(this.brothers[this.activeId]),
-      powerLabel: this.activeId === 'ryan' ? 'Lupa (Q)' : 'Giz Mágico (Q)',
+      powerLabel:
+        this.activeId === 'ryan'
+          ? this.touchMode
+            ? 'Lupa'
+            : 'Lupa (Q)'
+          : this.touchMode
+            ? 'Giz Mágico'
+            : 'Giz Mágico (Q)',
       callout: this.callout,
       muted: this.saveData.muted,
       bridgesBuilt: this.chalkSlots.filter((s) => s.built).length,
@@ -1589,6 +1664,8 @@ export class AdventureGameEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearInputs);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
