@@ -10,27 +10,36 @@ import {
   ArrowUpFromLine,
   Camera,
   CheckCircle2,
+  Download,
   Flag,
   Flame,
   Gamepad2,
   Heart,
   KeyRound,
   Lock,
+  Maximize2,
   Medal,
+  Minimize2,
+  MoreVertical,
   Pause,
   Pencil,
   Play,
+  PlusSquare,
   RotateCcw,
   Search,
+  Share,
   Snowflake,
   Sprout,
   Trophy,
   Users,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { TouchButton, triggerHaptic, VirtualJoystick } from './components/VirtualJoystick';
+import { useFullscreen } from './hooks/useFullscreen';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import { AdventureGameEngine } from './game/adventure';
 import { BubbleGameEngine } from './game/bubbles';
 import { GreenhouseGameEngine } from './game/engine';
@@ -210,7 +219,28 @@ export default function App() {
   const [touchOverride, setTouchOverride] = useState<boolean | null>(null);
   const [showCardsModal, setShowCardsModal] = useState(false);
   const [showChallengesModal, setShowChallengesModal] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [installGuideReason, setInstallGuideReason] = useState<'install' | 'fullscreen'>('install');
   const [modalTab, setModalTab] = useState<'keyart' | 'bible' | 'concept'>('keyart');
+
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+  const { isInstalled, isIOS, isOnline, hasNativePrompt, install } = usePWAInstall();
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const result = await toggleFullscreen();
+    if (result === 'fallback') {
+      setInstallGuideReason('fullscreen');
+      setShowInstallGuide(true);
+    }
+  }, [toggleFullscreen]);
+
+  const handleInstallClick = useCallback(async () => {
+    const outcome = await install();
+    if (outcome === 'guide') {
+      setInstallGuideReason('install');
+      setShowInstallGuide(true);
+    }
+  }, [install]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -450,32 +480,41 @@ export default function App() {
 
           {/* Compact Top Bar with safe-area padding */}
           <header
-            className="relative z-10 flex shrink-0 items-center justify-between gap-2 px-3.5 sm:px-6"
+            className="relative z-10 flex shrink-0 items-center justify-between gap-2 px-3 sm:px-6"
             style={{
               paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
               paddingBottom: '0.5rem',
             }}
           >
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
               <h1
-                className="truncate text-xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] sm:text-2xl"
+                className="truncate text-lg font-extrabold tracking-tight text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)] sm:text-2xl"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 Mini Estufa
               </h1>
+              {!isOnline && (
+                <span
+                  title="Sem internet — modo offline ativo"
+                  className="flex h-6 items-center gap-1 rounded-md border border-amber-300/40 bg-amber-950/80 px-1.5 text-[10px] font-semibold text-amber-200"
+                >
+                  <WifiOff className="h-3 w-3" />
+                  <span className="hidden sm:inline">Offline</span>
+                </span>
+              )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setShowChallengesModal(true)}
                 aria-label="Desafios"
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap"
+                className="flex h-8 items-center gap-1 rounded-lg border border-white/20 px-2 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap sm:h-9 sm:gap-1.5 sm:px-2.5"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <Medal className="h-3.5 w-3.5 text-[#facc15]" />
                 <span className="hidden sm:inline">Desafios</span>
-                <span className="font-mono text-[11px] tabular-nums text-[#fde68a]">
+                <span className="font-mono text-[10px] tabular-nums text-[#fde68a] sm:text-[11px]">
                   {doneChallenges}/{challenges.length}
                 </span>
               </button>
@@ -483,24 +522,55 @@ export default function App() {
                 type="button"
                 onClick={() => setShowCardsModal(true)}
                 aria-label="Fichas"
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap"
+                className="flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-white/20 text-xs font-semibold text-[#f7f4ec] transition-colors hover:border-white/40 whitespace-nowrap sm:h-9 sm:w-auto sm:px-2.5"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <Users className="h-3.5 w-3.5 text-[#facc15]" />
                 <span className="hidden sm:inline">Fichas</span>
               </button>
               <div
-                className="flex h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] whitespace-nowrap"
+                className="hidden h-9 items-center gap-1.5 rounded-lg border border-white/20 px-2.5 text-xs font-semibold text-[#f7f4ec] whitespace-nowrap min-[460px]:flex"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <Sprout className="h-3.5 w-3.5 text-[#facc15]" />
                 <span className="font-mono tabular-nums">{saveSnapshot.totalSeeds}</span>
               </div>
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  aria-label="Instalar aplicativo"
+                  title="Instalar como app de tela cheia"
+                  className="flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-[#4ade80]/55 text-xs font-semibold text-[#dcfce7] transition-colors hover:border-[#4ade80] whitespace-nowrap sm:h-9 sm:w-auto sm:px-2.5"
+                  style={{ background: 'rgba(20, 52, 26, 0.9)' }}
+                >
+                  <Download className="h-3.5 w-3.5 text-[#4ade80]" />
+                  <span className="hidden sm:inline">Instalar</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                title={isFullscreen ? 'Sair da tela cheia' : 'Jogar em tela cheia'}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors sm:h-9 sm:w-9 ${
+                  isFullscreen
+                    ? 'border-[#facc15]/60 text-[#facc15]'
+                    : 'border-white/20 text-[#f7f4ec] hover:border-white/40'
+                }`}
+                style={{ background: 'rgba(16, 25, 16, 0.8)' }}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-4 w-4" />
+                ) : (
+                  <Maximize2 className="h-4 w-4" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={handleToggleCoverMute}
                 aria-label={saveSnapshot.muted ? 'Ativar som' : 'Silenciar'}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 text-[#f7f4ec] transition-colors hover:border-white/40"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 text-[#f7f4ec] transition-colors hover:border-white/40 sm:h-9 sm:w-9"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 {saveSnapshot.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -962,9 +1032,9 @@ export default function App() {
               </div>
             </div>
 
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+            <div className="pointer-events-auto flex items-center gap-1 sm:gap-2">
               <div
-                className="flex h-8 items-center gap-1 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-white sm:h-9 sm:px-3"
+                className="hidden h-8 items-center gap-1 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-white min-[440px]:flex sm:h-9 sm:px-3"
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <Sprout className="h-3.5 w-3.5 text-[#facc15]" />
@@ -1004,6 +1074,18 @@ export default function App() {
                 style={{ background: 'rgba(16, 25, 16, 0.8)' }}
               >
                 <RotateCcw className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                  isFullscreen ? 'border-[#facc15]/60 text-[#facc15]' : 'border-white/15 text-[#eef6e9]'
+                }`}
+                style={{ background: 'rgba(16, 25, 16, 0.8)' }}
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
               <button
                 type="button"
@@ -1467,7 +1549,7 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+              <div className="pointer-events-auto flex items-center gap-1 sm:gap-2">
                 <button
                   type="button"
                   onClick={handleToggleTouchControls}
@@ -1484,7 +1566,7 @@ export default function App() {
                   type="button"
                   onClick={() => setShowCardsModal(true)}
                   aria-label="Fichas dos personagens"
-                  className="flex h-8 items-center gap-1.5 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-[#eef6e9] sm:h-9"
+                  className="hidden h-8 items-center gap-1.5 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-[#eef6e9] min-[420px]:flex sm:h-9"
                   style={{ background: 'rgba(16, 25, 16, 0.82)' }}
                 >
                   <Users className="h-3.5 w-3.5 text-[#facc15]" />
@@ -1498,6 +1580,18 @@ export default function App() {
                   style={{ background: 'rgba(16, 25, 16, 0.82)' }}
                 >
                   <RotateCcw className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                    isFullscreen ? 'border-[#facc15]/60 text-[#facc15]' : 'border-white/15 text-[#eef6e9]'
+                  }`}
+                  style={{ background: 'rgba(16, 25, 16, 0.82)' }}
+                >
+                  {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 </button>
                 <button
                   type="button"
@@ -1901,14 +1995,26 @@ export default function App() {
                 </span>
               </div>
 
-              <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+              <div className="pointer-events-auto flex items-center gap-1 sm:gap-2">
                 <div
-                  className="flex h-8 items-center gap-1 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-white sm:h-9"
+                  className="flex h-8 items-center gap-1 rounded-xl border border-white/15 px-2 text-xs font-semibold text-white sm:h-9 sm:px-2.5"
                   style={{ background: 'rgba(16, 25, 16, 0.84)' }}
                 >
                   <Sprout className="h-3.5 w-3.5 text-[#facc15]" />
                   <span className="font-mono tabular-nums">{bubbleHud.seedsEarned}</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                    isFullscreen ? 'border-[#facc15]/60 text-[#facc15]' : 'border-white/15 text-[#eef6e9]'
+                  }`}
+                  style={{ background: 'rgba(16, 25, 16, 0.84)' }}
+                >
+                  {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => bubbleEngineRef.current?.toggleMute()}
@@ -2472,6 +2578,121 @@ export default function App() {
                 })()}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* INSTALL AS FULLSCREEN APP GUIDE MODAL */}
+      {showInstallGuide && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center p-4"
+          style={{ background: 'rgba(10, 18, 10, 0.8)' }}
+          onClick={() => setShowInstallGuide(false)}
+        >
+          <div
+            className="relative w-full max-w-[380px] rounded-2xl border border-white/20 p-5 shadow-[0_24px_64px_rgba(0,0,0,0.65)] animate-fade-up"
+            style={{ background: 'rgba(18, 28, 17, 0.98)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              aria-label="Fechar guia"
+              className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white hover:bg-black/70"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="flex items-center gap-3 pr-8">
+              <img
+                src="/pwa-192x192.png"
+                alt="Mini Estufa"
+                className="h-12 w-12 shrink-0 rounded-xl border border-white/20 object-cover"
+              />
+              <div>
+                <h2
+                  className="text-base font-bold text-white"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {installGuideReason === 'fullscreen'
+                    ? 'Jogar em Tela Cheia'
+                    : 'Instalar Mini Estufa'}
+                </h2>
+                <p className="text-[11px] text-[#b9ccb4]">
+                  Abre sem barra do navegador, igual aplicativo
+                </p>
+              </div>
+            </div>
+
+            {hasNativePrompt ? (
+              <div className="mt-4 space-y-3">
+                <p className="text-xs leading-relaxed text-[#dce8d8]">
+                  Adicione o jogo na tela inicial do celular para abrir direto em tela cheia, sem botões do navegador.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const out = await install();
+                    if (out === 'accepted') setShowInstallGuide(false);
+                  }}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+                >
+                  <Download className="h-4 w-4" />
+                  Instalar agora
+                </button>
+              </div>
+            ) : isIOS ? (
+              <ol className="mt-4 space-y-2.5 text-xs leading-snug text-[#e2ece0]">
+                <li className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#0284c7]/25 text-sky-300">
+                    <Share className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    No Safari, toque no botão <strong className="text-white">Compartilhar</strong> na barra inferior.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#16a34a]/25 text-[#4ade80]">
+                    <PlusSquare className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    Escolha <strong className="text-white">Adicionar à Tela de Início</strong> e depois abra pelo ícone criado.
+                  </span>
+                </li>
+              </ol>
+            ) : (
+              <ol className="mt-4 space-y-2.5 text-xs leading-snug text-[#e2ece0]">
+                <li className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#f59e0b]/25 text-[#fde047]">
+                    <MoreVertical className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    Toque no menu <strong className="text-white">⋮</strong> do navegador no canto superior direito.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/5 p-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#16a34a]/25 text-[#4ade80]">
+                    <Download className="h-3.5 w-3.5" />
+                  </span>
+                  <span>
+                    Toque em <strong className="text-white">Instalar aplicativo</strong> ou <strong className="text-white">Adicionar à tela inicial</strong> para abrir em tela cheia.
+                  </span>
+                </li>
+                {installGuideReason === 'fullscreen' && (
+                  <p className="text-[11px] leading-snug text-[#b9ccb4]">
+                    Dica: se estiver vendo esta página dentro de outro aplicativo, abra o link direto no Chrome ou Safari.
+                  </p>
+                )}
+              </ol>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              className="mt-4 h-10 w-full rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              Entendi
+            </button>
           </div>
         </div>
       )}
