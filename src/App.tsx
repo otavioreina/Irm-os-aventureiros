@@ -155,6 +155,10 @@ const INITIAL_ADVENTURE_HUD: AdventureHudSnapshot = {
   totalKeys: 3,
   seedsCollected: 0,
   totalSeeds: 12,
+  lives: 3,
+  maxLives: 3,
+  villainState: 'patrol',
+  villainName: 'Besourão',
   elapsedMs: 0,
   bestTimeMs: null,
   isNewRecord: false,
@@ -1536,15 +1540,28 @@ export default function App() {
                     {advHud.keysCollected}/{advHud.totalKeys}
                   </span>
                 </div>
-                <div className="h-4 w-px bg-white/15" />
-                <div className="flex items-center gap-1">
+                <div className="hidden h-4 w-px bg-white/15 sm:block" />
+                <div className="hidden items-center gap-1 sm:flex">
                   <Sprout className="h-3.5 w-3.5 text-[#fde047]" />
                   <span className="font-mono text-xs font-bold leading-none tabular-nums text-white sm:text-sm">
                     {advHud.seedsCollected}/{advHud.totalSeeds}
                   </span>
                 </div>
                 <div className="h-4 w-px bg-white/15" />
-                <span className="font-mono text-xs font-bold leading-none tabular-nums text-[#eef6e9] sm:text-sm">
+                <div className="flex items-center gap-0.5" aria-label={`Vidas: ${advHud.lives}`}>
+                  {Array.from({ length: advHud.maxLives }).map((_, i) => (
+                    <Heart
+                      key={i}
+                      className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${
+                        i < advHud.lives
+                          ? 'fill-[#ef4444] text-[#ef4444]'
+                          : 'text-white/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="hidden h-4 w-px bg-white/15 sm:block" />
+                <span className="hidden font-mono text-xs font-bold leading-none tabular-nums text-[#eef6e9] sm:inline sm:text-sm">
                   {formatTimeMs(advHud.elapsedMs)}
                 </span>
               </div>
@@ -1616,8 +1633,21 @@ export default function App() {
 
             <div className="flex justify-center">
               <div
-                className="max-w-[92vw] rounded-lg border border-white/10 px-3 py-1 text-center text-[11px] font-medium text-[#eef6e9] sm:px-3.5 sm:py-1.5 sm:text-xs"
-                style={{ background: 'rgba(16, 25, 16, 0.74)' }}
+                className={`max-w-[92vw] rounded-lg border px-3 py-1 text-center text-[11px] font-medium sm:px-3.5 sm:py-1.5 sm:text-xs ${
+                  advHud.villainState === 'chase'
+                    ? 'border-red-400/60 text-red-100'
+                    : advHud.villainState === 'stunned'
+                      ? 'border-sky-300/55 text-sky-100'
+                      : 'border-white/10 text-[#eef6e9]'
+                }`}
+                style={{
+                  background:
+                    advHud.villainState === 'chase'
+                      ? 'rgba(84, 18, 22, 0.86)'
+                      : advHud.villainState === 'stunned'
+                        ? 'rgba(12, 58, 86, 0.84)'
+                        : 'rgba(16, 25, 16, 0.74)',
+                }}
               >
                 {advHud.hint}
               </div>
@@ -1942,6 +1972,64 @@ export default function App() {
                   Jogar novamente
                 </button>
               )}
+              <button
+                type="button"
+                onClick={returnToCover}
+                className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white hover:bg-white/10"
+              >
+                Capa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADVENTURE GAME OVER OVERLAY */}
+      {activeExperience === 'adventure' && advHud.phase === 'gameover' && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center p-4"
+          style={{ background: 'rgba(10, 18, 10, 0.72)' }}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-[380px] overflow-y-auto rounded-2xl border border-red-400/30 p-6 text-center shadow-[0_24px_60px_rgba(0,0,0,0.55)] animate-fade-up"
+            style={{ background: 'rgba(24, 18, 22, 0.96)' }}
+          >
+            <p className="text-xs font-semibold text-red-300">
+              Fase {advHud.stageOrder} · {advHud.stageName}
+            </p>
+            <h2
+              className="mt-1 text-2xl font-extrabold text-white"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Pego pelo {advHud.villainName}!
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#e6d5dc]">
+              Use a <strong className="text-[#fde047]">Lupa do Ryan</strong> ou o{' '}
+              <strong className="text-[#4ade80]">Giz do João</strong> perto dele para atordoá-lo e escapar com as chaves!
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2 border-y border-white/10 py-3">
+              <div>
+                <div className="text-[11px] text-[#c7b3bc]">Chaves</div>
+                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-[#fde68a]">
+                  {advHud.keysCollected}/{advHud.totalKeys}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-[#c7b3bc]">Sementes</div>
+                <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-[#4ade80]">
+                  {advHud.seedsCollected}/{advHud.totalSeeds}
+                </div>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => advEngineRef.current?.restart()}
+                className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Tentar novamente
+              </button>
               <button
                 type="button"
                 onClick={returnToCover}

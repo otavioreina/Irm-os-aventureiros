@@ -139,8 +139,10 @@ export interface HudSnapshot {
   bestTimes: Record<string, number>;
 }
 
+export type VillainState = 'patrol' | 'chase' | 'stunned';
+
 export interface AdventureHudSnapshot {
-  phase: 'playing' | 'paused' | 'victory';
+  phase: 'playing' | 'paused' | 'victory' | 'gameover';
   stageId: AdventureStageId;
   stageName: string;
   stageOrder: number;
@@ -149,6 +151,10 @@ export interface AdventureHudSnapshot {
   totalKeys: number;
   seedsCollected: number;
   totalSeeds: number;
+  lives: number;
+  maxLives: number;
+  villainState: VillainState;
+  villainName: string;
   elapsedMs: number;
   bestTimeMs: number | null;
   isNewRecord: boolean;

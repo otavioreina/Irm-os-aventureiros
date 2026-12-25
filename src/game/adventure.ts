@@ -16,7 +16,9 @@ import {
   type MedalTier,
   persistSaveData,
   type SaveData,
+  type VillainState,
 } from './types';
+import { makeVillainRig, type VillainRig } from './villainRig';
 
 interface PlatformBox {
   minX: number;
@@ -112,6 +114,26 @@ interface CharState {
   coyote: number;
   walkCycle: number;
   hitCooldown: number;
+}
+
+interface VillainEntity {
+  rig: VillainRig;
+  name: string;
+  isAlpha: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  state: VillainState;
+  waypoints: Array<[number, number]>;
+  waypointIdx: number;
+  patrolSpeed: number;
+  chaseSpeed: number;
+  detectRadius: number;
+  stunTimer: number;
+  retreatTimer: number;
+  alertFlash: number;
+  buzzCycle: number;
 }
 
 function makeFullBrother(id: CharacterId, contactShadow: THREE.Texture): CharacterRig {
@@ -300,9 +322,12 @@ export class AdventureGameEngine {
 
   private saveData: SaveData;
   private readonly stageId: AdventureStageId;
-  private phase: 'playing' | 'paused' | 'victory' = 'playing';
+  private phase: 'playing' | 'paused' | 'victory' | 'gameover' = 'playing';
   private activeId: CharacterId = 'ryan';
   private brothers!: Record<CharacterId, CharState>;
+  private villain!: VillainEntity;
+  private lives = 3;
+  private readonly maxLives = 3;
 
   private platforms: PlatformBox[] = [];
   private waterBarriers: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; slotIndex: number; pushToX: number }> = [];
@@ -433,6 +458,7 @@ export class AdventureGameEngine {
 
     this.buildGardenArena();
     this.spawnBrothers();
+    this.spawnVillain();
 
     if (!this.isSoftwareGl) this.renderer.compile(this.scene, this.camera);
 
@@ -998,6 +1024,93 @@ export class AdventureGameEngine {
     this.syncBrotherVisual(this.brothers.joao, 0.016, false);
   }
 
+  private getVillainSpawnConfig(): {
+    name: string;
+    isAlpha: boolean;
+    startX: number;
+    startZ: number;
+    waypoints: Array<[number, number]>;
+    patrolSpeed: number;
+    chaseSpeed: number;
+    detectRadius: number;
+  } {
+    if (this.stageId === 'estufa') {
+      return {
+        name: 'Besourão',
+        isAlpha: false,
+        startX: -10.5,
+        startZ: -11.5,
+        waypoints: [
+          [-10.5, -11.5],
+          [7.5, -9.0],
+          [7.5, 11.5],
+          [-12.0, 10.5],
+        ],
+        patrolSpeed: 3.1,
+        chaseSpeed: 4.8,
+        detectRadius: 11.5,
+      };
+    }
+    if (this.stageId === 'riacho') {
+      return {
+        name: 'Besourão',
+        isAlpha: false,
+        startX: 0,
+        startZ: -10.5,
+        waypoints: [
+          [-6.2, -10.5],
+          [6.2, -10.5],
+          [6.2, 11.5],
+          [-6.2, 11.5],
+        ],
+        patrolSpeed: 3.55,
+        chaseSpeed: 5.5,
+        detectRadius: 13.0,
+      };
+    }
+    return {
+      name: 'Besourão Alfa',
+      isAlpha: true,
+      startX: 0,
+      startZ: -11.2,
+      waypoints: [
+        [-7.2, -11.2],
+        [7.2, -11.2],
+        [8.5, 12.2],
+        [-11.8, 12.2],
+      ],
+      patrolSpeed: 3.95,
+      chaseSpeed: 6.2,
+      detectRadius: 14.5,
+    };
+  }
+
+  private spawnVillain(): void {
+    const cfg = this.getVillainSpawnConfig();
+    const rig = makeVillainRig(this.textures.contactShadow, cfg.isAlpha);
+    this.scene.add(rig.root);
+    this.villain = {
+      rig,
+      name: cfg.name,
+      isAlpha: cfg.isAlpha,
+      x: cfg.startX,
+      y: 0,
+      z: cfg.startZ,
+      yaw: 0,
+      state: 'patrol',
+      waypoints: cfg.waypoints,
+      waypointIdx: 1,
+      patrolSpeed: cfg.patrolSpeed,
+      chaseSpeed: cfg.chaseSpeed,
+      detectRadius: cfg.detectRadius,
+      stunTimer: 0,
+      retreatTimer: 0,
+      alertFlash: 0,
+      buzzCycle: 0,
+    };
+    this.syncVillainVisual(0.016);
+  }
+
   private handleResize = (): void => {
     if (this.disposed) return;
     const w = this.container.clientWidth || window.innerWidth;
@@ -1093,7 +1206,7 @@ export class AdventureGameEngine {
   }
 
   public setPaused(p: boolean): void {
-    if (this.phase === 'victory') return;
+    if (this.phase === 'victory' || this.phase === 'gameover') return;
     if (p) this.clearInputs();
     this.phase = p ? 'paused' : 'playing';
     this.lastTs = performance.now();
@@ -1110,6 +1223,7 @@ export class AdventureGameEngine {
   public restart(): void {
     this.phase = 'playing';
     this.elapsedMs = 0;
+    this.lives = this.maxLives;
     this.isNewRecord = false;
     this.lastMedal = 'none';
     this.clueRevealTimer = 0;
@@ -1119,10 +1233,26 @@ export class AdventureGameEngine {
     this.brothers.ryan.y = 0.35;
     this.brothers.ryan.z = 4.5;
     this.brothers.ryan.vy = 0;
+    this.brothers.ryan.hitCooldown = 0;
+    this.brothers.ryan.rig.root.visible = true;
     this.brothers.joao.x = 1.4;
     this.brothers.joao.y = 0.35;
     this.brothers.joao.z = 4.5;
     this.brothers.joao.vy = 0;
+    this.brothers.joao.hitCooldown = 0;
+    this.brothers.joao.rig.root.visible = true;
+
+    const vCfg = this.getVillainSpawnConfig();
+    this.villain.x = vCfg.startX;
+    this.villain.y = 0;
+    this.villain.z = vCfg.startZ;
+    this.villain.yaw = 0;
+    this.villain.state = 'patrol';
+    this.villain.waypointIdx = 1;
+    this.villain.stunTimer = 0;
+    this.villain.retreatTimer = 1.2;
+    this.villain.alertFlash = 0;
+    this.syncVillainVisual(0.016);
 
     for (const cs of this.clues) {
       cs.revealed = false;
@@ -1182,6 +1312,12 @@ export class AdventureGameEngine {
           }
         }
       }
+      // Check if Ryan's magnifying light dazzles & stuns the villain!
+      const vDist = Math.hypot(b.x - this.villain.x, b.z - this.villain.z);
+      if (this.villain.stunTimer <= 0 && vDist < 9.0) {
+        this.stunVillain(4.6, `${this.villain.name} Ofuscado!`, 'gold', 0xfde047);
+        foundAny = true;
+      }
       if (!foundAny) {
         this.particles.emitBurst(b.x, b.y + 0.9, b.z, 0xfde047, 10, 3.8);
         this.triggerCallout('Buscando pistas...', 'gold');
@@ -1205,12 +1341,39 @@ export class AdventureGameEngine {
           }
         }
       }
+      // Also allow João's Giz Mágico to trap/stun the villain nearby!
+      const vDist = Math.hypot(b.x - this.villain.x, b.z - this.villain.z);
+      if (this.villain.stunTimer <= 0 && vDist < 8.0) {
+        this.stunVillain(4.6, `${this.villain.name} Preso no Giz!`, 'green', 0x4ade80);
+        builtAny = true;
+      }
       if (!builtAny) {
         this.particles.emitBurst(b.x, b.y + 0.9, b.z, 0x4ade80, 12, 4.0);
         this.triggerCallout('Chegue perto do contorno verde!', 'green');
       }
     }
     this.emitHud();
+  }
+
+  private stunVillain(
+    duration: number,
+    calloutText: string,
+    tone: 'gold' | 'green',
+    colorHex: number,
+  ): void {
+    this.villain.state = 'stunned';
+    this.villain.stunTimer = duration;
+    this.villain.alertFlash = 0;
+    this.sound.playVillainStun();
+    this.particles.emitBurst(
+      this.villain.x,
+      this.villain.y + 1.5,
+      this.villain.z,
+      colorHex,
+      24,
+      6.0,
+    );
+    this.triggerCallout(calloutText, tone);
   }
 
   private triggerCallout(text: string, tone: 'gold' | 'green' | 'blue' | 'red'): void {
@@ -1375,13 +1538,13 @@ export class AdventureGameEngine {
     }
 
     // Update rolling tomato hazards
+    if (active.hitCooldown > 0) active.hitCooldown = Math.max(0, active.hitCooldown - dt);
     for (const h of this.hazards) {
       const off = Math.sin(this.elapsed * h.speed + h.phase) * h.amp;
       h.pos.set(h.axis === 'x' ? h.baseX + off : h.baseX, h.y, h.axis === 'z' ? h.baseZ + off : h.baseZ);
       h.mesh.position.copy(h.pos);
       h.mesh.rotation.z = -off * 0.9;
 
-      if (active.hitCooldown > 0) active.hitCooldown -= dt;
       if (this.phase === 'playing' && active.hitCooldown <= 0 && active.y < 1.35) {
         const dist = Math.hypot(active.x - h.pos.x, active.z - h.pos.z);
         if (dist < h.radius + 0.52) {
@@ -1395,6 +1558,9 @@ export class AdventureGameEngine {
         }
       }
     }
+
+    // Update villain AI (patrol / chase / stunned)
+    this.stepVillain(dt, active);
 
     // Collect Golden Keys
     let keysFound = 0;
@@ -1532,6 +1698,11 @@ export class AdventureGameEngine {
     b.rig.shadow.position.y = Math.max(0.03, floorY - b.y + 0.04);
 
     const isFocused = b.id === this.activeId;
+    if (isFocused && b.hitCooldown > 0.1) {
+      b.rig.root.visible = Math.floor(this.elapsed * 18) % 2 === 0;
+    } else {
+      b.rig.root.visible = true;
+    }
     const glow =
       (isFocused && b.id === 'ryan' && this.clueRevealTimer > 0) ||
       (isFocused && this.canUsePowerNear(b));
@@ -1542,7 +1713,177 @@ export class AdventureGameEngine {
     b.rig.prop.scale.setScalar(THREE.MathUtils.damp(b.rig.prop.scale.x, glow ? 1.32 : 1.0, 9, dt));
   }
 
+  private stepVillain(dt: number, active: CharState): void {
+    const v = this.villain;
+    if (v.alertFlash > 0) v.alertFlash = Math.max(0, v.alertFlash - dt);
+    if (v.retreatTimer > 0) v.retreatTimer = Math.max(0, v.retreatTimer - dt);
+
+    const distToPlayer = Math.hypot(active.x - v.x, active.z - v.z);
+
+    if (this.phase === 'playing') {
+      if (v.state === 'stunned') {
+        v.stunTimer -= dt;
+        if (v.stunTimer <= 0) {
+          v.stunTimer = 0;
+          v.state = 'patrol';
+          v.retreatTimer = 1.0;
+        }
+      } else if (v.state === 'patrol') {
+        const wp = v.waypoints[v.waypointIdx];
+        const dx = wp[0] - v.x;
+        const dz = wp[1] - v.z;
+        const dWp = Math.hypot(dx, dz);
+        if (dWp < 1.2) {
+          v.waypointIdx = (v.waypointIdx + 1) % v.waypoints.length;
+        } else {
+          const nx = dx / dWp;
+          const nz = dz / dWp;
+          v.x += nx * v.patrolSpeed * dt;
+          v.z += nz * v.patrolSpeed * dt;
+          const targetYaw = Math.atan2(-nx, -nz);
+          let dyaw = targetYaw - v.yaw;
+          while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+          while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+          v.yaw += dyaw * Math.min(1, dt * 6);
+        }
+
+        if (v.retreatTimer <= 0 && active.hitCooldown <= 0 && distToPlayer < v.detectRadius) {
+          v.state = 'chase';
+          v.alertFlash = 1.15;
+          this.sound.playVillainAlert();
+          this.triggerCallout(`Cuidado! ${v.name} te viu!`, 'red');
+          this.emitHud();
+        }
+      } else if (v.state === 'chase') {
+        const dx = active.x - v.x;
+        const dz = active.z - v.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const nx = dx / d;
+        const nz = dz / d;
+        v.x += nx * v.chaseSpeed * dt;
+        v.z += nz * v.chaseSpeed * dt;
+        const targetYaw = Math.atan2(-nx, -nz);
+        let dyaw = targetYaw - v.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        v.yaw += dyaw * Math.min(1, dt * 10);
+
+        if (distToPlayer > v.detectRadius + 5.8) {
+          v.state = 'patrol';
+          this.triggerCallout(`Despistou o ${v.name}!`, 'blue');
+          this.emitHud();
+        } else if (active.hitCooldown <= 0) {
+          const catchDist = v.isAlpha ? 1.62 : 1.38;
+          if (d < catchDist && Math.abs(active.y - v.y) < 1.35) {
+            this.handleVillainCatch(active);
+          }
+        }
+      }
+    }
+
+    // Keep villain within garden perimeter and smoothly hovering over platforms
+    v.x = THREE.MathUtils.clamp(v.x, -22.5, 22.5);
+    v.z = THREE.MathUtils.clamp(v.z, -22.5, 22.5);
+    const vFloor = this.getFloorHeightAt(v.x, v.z, Math.max(v.y + 0.8, 3.5));
+    v.y = THREE.MathUtils.damp(v.y, vFloor, 6, dt);
+
+    this.syncVillainVisual(dt);
+  }
+
+  private handleVillainCatch(active: CharState): void {
+    const v = this.villain;
+    this.lives = Math.max(0, this.lives - 1);
+    active.hitCooldown = 2.4;
+    this.screenShake = 0.48;
+    this.sound.playVillainCatch();
+    this.particles.emitBurst(active.x, active.y + 0.9, active.z, 0xef4444, 24, 6.4);
+
+    if (this.lives <= 0) {
+      this.phase = 'gameover';
+      this.clearInputs();
+      this.sound.playBonk();
+      this.triggerCallout(`Pego pelo ${v.name}!`, 'red');
+      this.emitHud();
+      return;
+    }
+
+    // Knock brother gently back away from villain (or toward center patio if cornered)
+    const dx = active.x - v.x;
+    const dz = active.z - v.z;
+    const d = Math.hypot(dx, dz) || 1;
+    active.x = THREE.MathUtils.clamp(active.x + (dx / d) * 3.8, -22.2, 22.2);
+    active.z = THREE.MathUtils.clamp(active.z + (dz / d) * 3.8, -22.2, 22.2);
+    active.vy = 7.4;
+
+    v.state = 'patrol';
+    v.retreatTimer = 3.2;
+    v.waypointIdx = (v.waypointIdx + 1) % v.waypoints.length;
+    this.triggerCallout(`Pego! ${this.lives} ${this.lives === 1 ? 'coração' : 'corações'}!`, 'red');
+    this.emitHud();
+  }
+
+  private syncVillainVisual(dt: number): void {
+    const v = this.villain;
+    v.rig.root.position.set(v.x, v.y, v.z);
+
+    if (v.state === 'stunned') {
+      v.rig.root.rotation.y += dt * 7.5;
+      v.rig.body.position.y = Math.sin(this.elapsed * 9) * 0.08;
+      v.rig.wingL.rotation.z = 0.12;
+      v.rig.wingR.rotation.z = -0.12;
+      v.rig.eyeMat.color.setHex(0x93c5fd);
+      v.rig.eyeMat.emissive.setHex(0x38bdf8);
+      v.rig.ringMat.color.setHex(0x38bdf8);
+      v.rig.ringMat.opacity = 0.62;
+      v.rig.alertGroup.visible = false;
+      v.rig.stunHalo.visible = true;
+      v.rig.stunHalo.rotation.y = this.elapsed * 6.5;
+    } else {
+      v.rig.root.rotation.y = v.yaw;
+      const chasing = v.state === 'chase';
+      v.buzzCycle += dt * (chasing ? 38 : 22);
+      const bob = Math.sin(this.elapsed * (chasing ? 9.5 : 4.2)) * (chasing ? 0.16 : 0.09);
+      v.rig.body.position.y = 0.12 + bob;
+
+      const flap = Math.sin(v.buzzCycle) * (chasing ? 0.42 : 0.25);
+      v.rig.wingL.rotation.z = flap;
+      v.rig.wingR.rotation.z = -flap;
+
+      v.rig.legs.forEach((leg, i) => {
+        const phase = i % 2 === 0 ? 0 : Math.PI;
+        leg.rotation.x = Math.sin(this.elapsed * (chasing ? 18 : 9) + phase) * 0.35;
+      });
+
+      if (chasing) {
+        v.rig.eyeMat.color.setHex(0xff5252);
+        v.rig.eyeMat.emissive.setHex(0xef4444);
+        v.rig.ringMat.color.setHex(0xef4444);
+        v.rig.ringMat.opacity = 0.62 + Math.sin(this.elapsed * 14) * 0.16;
+        v.rig.alertGroup.visible = true;
+        v.rig.alertGroup.rotation.y = -v.yaw;
+        v.rig.alertGroup.position.y =
+          (v.isAlpha ? 2.8 : 2.42) + Math.sin(this.elapsed * 12) * 0.1;
+        v.rig.alertGroup.scale.setScalar(v.alertFlash > 0 ? 1.25 : 0.92);
+      } else {
+        v.rig.eyeMat.color.setHex(0xfde047);
+        v.rig.eyeMat.emissive.setHex(0xf59e0b);
+        v.rig.ringMat.color.setHex(0xf59e0b);
+        v.rig.ringMat.opacity = 0.38;
+        v.rig.alertGroup.visible = false;
+      }
+      v.rig.stunHalo.visible = false;
+    }
+
+    const floorY = this.getFloorHeightAt(v.x, v.z, Math.max(v.y + 0.8, 3.5));
+    v.rig.shadow.position.y = Math.max(0.03, floorY - v.y + 0.04);
+    v.rig.ring.position.y = Math.max(0.08, floorY - v.y + 0.09);
+  }
+
   private canUsePowerNear(b: CharState): boolean {
+    if (this.villain && this.villain.stunTimer <= 0) {
+      const vDist = Math.hypot(b.x - this.villain.x, b.z - this.villain.z);
+      if (vDist < (b.id === 'ryan' ? 9.0 : 8.0)) return true;
+    }
     if (b.id === 'ryan') {
       return this.clues.some((c) => !c.revealed && Math.hypot(b.x - c.x, b.z - c.z) < 6.2);
     }
@@ -1550,6 +1891,20 @@ export class AdventureGameEngine {
   }
 
   private computeHint(): string {
+    if (this.villain?.state === 'chase') {
+      const b = this.brothers[this.activeId];
+      const vDist = Math.hypot(b.x - this.villain.x, b.z - this.villain.z);
+      if (vDist < (this.activeId === 'ryan' ? 9.0 : 8.0)) {
+        return this.activeId === 'ryan'
+          ? this.touchMode
+            ? `Toque na Lupa para ofuscar o ${this.villain.name}!`
+            : `Aperte Q para ofuscar o ${this.villain.name} com a Lupa!`
+          : this.touchMode
+            ? `Toque no Giz para prender o ${this.villain.name}!`
+            : `Aperte Q para prender o ${this.villain.name} com o Giz!`;
+      }
+      return `Corra ou pule sobre o ${this.villain.name}! Lupa e Giz atordoam ele.`;
+    }
     const keysFound = this.keys.filter((k) => k.collected).length;
     if (keysFound === this.keys.length) {
       return 'Todas as chaves! Corram até o Baú do Tesouro no centro!';
@@ -1575,12 +1930,12 @@ export class AdventureGameEngine {
     }
     const remaining = this.keys.length - keysFound;
     if (this.stageId === 'estufa') {
-      return `Faltam ${remaining} chave(s): use a Lupa no brilho dourado e o Giz nos contornos verdes.`;
+      return `Faltam ${remaining} chave(s): use a Lupa no brilho dourado e fuja do ${this.villain.name}!`;
     }
     if (this.stageId === 'riacho') {
-      return `Riacho das Pontes · Faltam ${remaining} chave(s) nas ilhas ao redor!`;
+      return `Riacho das Pontes · Faltam ${remaining} chave(s)! Desvie do ${this.villain.name}.`;
     }
-    return `Orquidário · Faltam ${remaining} chave(s): desvie dos tomates e suba nos terraços!`;
+    return `Orquidário · Faltam ${remaining} chave(s): cuidado com o ${this.villain.name}!`;
   }
 
   private emitHud(): void {
@@ -1596,6 +1951,10 @@ export class AdventureGameEngine {
       totalKeys: this.keys.length,
       seedsCollected: this.seeds.filter((s) => s.collected).length,
       totalSeeds: this.seeds.length,
+      lives: this.lives,
+      maxLives: this.maxLives,
+      villainState: this.villain?.state ?? 'patrol',
+      villainName: this.villain?.name ?? 'Besourão',
       elapsedMs: this.elapsedMs,
       bestTimeMs: this.saveData.bestTimes[`adventure_${this.stageId}`] ?? null,
       isNewRecord: this.isNewRecord,
