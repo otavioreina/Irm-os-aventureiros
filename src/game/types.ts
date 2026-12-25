@@ -5,7 +5,7 @@ export type CharacterId = 'ryan' | 'joao';
 export type TrackId = 'tomates' | 'jardim' | 'orquidario';
 export type AdventureStageId = 'estufa' | 'riacho' | 'orquidario_adv';
 export type MedalTier = 'none' | 'bronze' | 'silver' | 'gold';
-export type GameMode = 'race' | 'time_trial' | 'adventure' | 'bubbles';
+export type GameMode = 'race' | 'time_trial' | 'adventure' | 'bubbles' | 'defense';
 export type GamePhase = 'menu' | 'countdown' | 'playing' | 'paused' | 'finished';
 export type SurfaceType = 'wood' | 'bridge' | 'mud' | 'water' | 'ramp' | 'boost';
 export type CameraMode = 'chase' | 'macro' | 'high';
@@ -264,6 +264,99 @@ export interface BubbleHudSnapshot {
   callout: { id: number; text: string; tone: 'gold' | 'green' | 'blue' | 'red' } | null;
 }
 
+export type DefenseTurretType = 'ballista' | 'mortar' | 'frost';
+
+export interface DefenseTurretSpec {
+  id: DefenseTurretType;
+  name: string;
+  shortName: string;
+  buildCost: number;
+  upgradeCosts: [number, number, number]; // Lv1->2, Lv2->3, Lv3->4
+  color: string;
+  accent: string;
+  desc: string;
+}
+
+export const DEFENSE_TURRETS: Record<DefenseTurretType, DefenseTurretSpec> = {
+  ballista: {
+    id: 'ballista',
+    name: 'Balista Rápida',
+    shortName: 'Balista',
+    buildCost: 50,
+    upgradeCosts: [60, 95, 145],
+    color: '#d97706',
+    accent: '#fde68a',
+    desc: 'Rajada de flechas em gigantes',
+  },
+  mortar: {
+    id: 'mortar',
+    name: 'Canhão de Semente',
+    shortName: 'Canhão',
+    buildCost: 85,
+    upgradeCosts: [90, 135, 190],
+    color: '#dc2626',
+    accent: '#fca5a5',
+    desc: 'Explosão em área na horda',
+  },
+  frost: {
+    id: 'frost',
+    name: 'Torre de Gelo',
+    shortName: 'Gelo',
+    buildCost: 75,
+    upgradeCosts: [80, 120, 170],
+    color: '#0284c7',
+    accent: '#bae6fd',
+    desc: 'Desacelera a tropa inteira',
+  },
+};
+
+export const DEFENSE_TOTAL_WAVES = 10;
+
+export const DEFENSE_MEDAL_WAVES = {
+  bronze: 3,
+  silver: 6,
+  gold: 10,
+};
+
+export function computeDefenseMedal(waveReached: number): MedalTier {
+  if (waveReached >= DEFENSE_MEDAL_WAVES.gold) return 'gold';
+  if (waveReached >= DEFENSE_MEDAL_WAVES.silver) return 'silver';
+  if (waveReached >= DEFENSE_MEDAL_WAVES.bronze) return 'bronze';
+  return 'none';
+}
+
+export interface DefenseSelectedPad {
+  index: number;
+  turretType: DefenseTurretType | null;
+  level: number;
+  upgradeCost: number | null;
+  sellRefund: number;
+}
+
+export interface DefenseHudSnapshot {
+  phase: 'playing' | 'paused' | 'victory' | 'gameover';
+  characterId: CharacterId;
+  wave: number;
+  totalWaves: number;
+  waveActive: boolean;
+  nextWaveIn: number;
+  enemiesRemaining: number;
+  gold: number;
+  lives: number;
+  maxLives: number;
+  kills: number;
+  seedsEarned: number;
+  bestWave: number;
+  isNewRecord: boolean;
+  medal: MedalTier;
+  speedMultiplier: 1 | 2;
+  powerCharge: number; // 0..100
+  powerActive: boolean;
+  selectedPad: DefenseSelectedPad | null;
+  muted: boolean;
+  callout: { id: number; text: string; tone: 'gold' | 'green' | 'blue' | 'red' } | null;
+}
+
 export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   cobra: {
     id: 'cobra',
@@ -414,6 +507,7 @@ export interface SaveData {
   bestTimes: Record<string, number>;
   bestLaps: Record<string, number>;
   bestBubbleScore: number;
+  bestDefenseWave: number;
   raceWins: Record<string, number>;
   adventureCompleted: AdventureStageId[];
   medals: Record<string, MedalTier>;
@@ -431,6 +525,7 @@ const DEFAULT_SAVE: SaveData = {
   bestTimes: {},
   bestLaps: {},
   bestBubbleScore: 0,
+  bestDefenseWave: 0,
   raceWins: {},
   adventureCompleted: [],
   medals: {},
@@ -462,6 +557,7 @@ export function loadSaveData(): SaveData {
       bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {},
       bestLaps: parsed.bestLaps && typeof parsed.bestLaps === 'object' ? parsed.bestLaps : {},
       bestBubbleScore: typeof parsed.bestBubbleScore === 'number' ? parsed.bestBubbleScore : 0,
+      bestDefenseWave: typeof parsed.bestDefenseWave === 'number' ? parsed.bestDefenseWave : 0,
       raceWins: parsed.raceWins && typeof parsed.raceWins === 'object' ? parsed.raceWins : {},
       adventureCompleted,
       medals: parsed.medals && typeof parsed.medals === 'object' ? parsed.medals : {},
@@ -559,6 +655,14 @@ export function evaluateChallenges(save: SaveData): ChallengeStatus[] {
       progress: Math.min(BUBBLE_MEDAL_TARGETS.silver, save.bestBubbleScore),
       target: BUBBLE_MEDAL_TARGETS.silver,
       done: save.bestBubbleScore >= BUBBLE_MEDAL_TARGETS.silver,
+    },
+    {
+      id: 'canyon_defender',
+      title: 'Guardião do Cânion',
+      desc: 'Alcance a Onda 6 no modo Defesa.',
+      progress: Math.min(DEFENSE_MEDAL_WAVES.silver, save.bestDefenseWave),
+      target: DEFENSE_MEDAL_WAVES.silver,
+      done: save.bestDefenseWave >= DEFENSE_MEDAL_WAVES.silver,
     },
   ];
 }

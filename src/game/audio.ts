@@ -464,6 +464,92 @@ export class SoundEngine {
     osc.stop(now + 0.34);
   }
 
+  private lastArrowTime = 0;
+  private lastCoinTime = 0;
+
+  public playArrowShot(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastArrowTime < 0.055) return;
+    this.lastArrowTime = now;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(680 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.055);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  public playCoinCollect(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastCoinTime < 0.06) return;
+    this.lastCoinTime = now;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    const base = 1040 + Math.random() * 240;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.setValueAtTime(base * 1.32, now + 0.035);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  public playBuildTurret(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const thud = this.ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(170, now);
+    thud.frequency.exponentialRampToValueAtTime(65, now + 0.12);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.22, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    thud.connect(tg);
+    tg.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.15);
+
+    const ping = this.ctx.createOscillator();
+    ping.type = 'triangle';
+    ping.frequency.setValueAtTime(660, now + 0.04);
+    ping.frequency.exponentialRampToValueAtTime(990, now + 0.16);
+    const pg = this.ctx.createGain();
+    pg.gain.setValueAtTime(0.14, now + 0.04);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    ping.connect(pg);
+    pg.connect(this.masterGain);
+    ping.start(now + 0.04);
+    ping.stop(now + 0.25);
+  }
+
+  public playMortarBoom(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(155, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.2);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.19, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
   public dispose(): void {
     try {
       this.engineOsc1?.stop();

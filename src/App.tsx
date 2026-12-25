@@ -10,7 +10,9 @@ import {
   ArrowUpFromLine,
   Camera,
   CheckCircle2,
+  Coins,
   Download,
+  FastForward,
   Flag,
   Flame,
   Gamepad2,
@@ -28,8 +30,11 @@ import {
   RotateCcw,
   Search,
   Share,
+  Shield,
   Snowflake,
   Sprout,
+  Trash2,
+  TrendingUp,
   Trophy,
   Users,
   Volume2,
@@ -42,6 +47,7 @@ import { useFullscreen } from './hooks/useFullscreen';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { AdventureGameEngine } from './game/adventure';
 import { BubbleGameEngine } from './game/bubbles';
+import { CanyonDefenseEngine } from './game/defense';
 import { GreenhouseGameEngine } from './game/engine';
 import {
   ADVENTURE_STAGE_LIST,
@@ -54,6 +60,10 @@ import {
   CHARACTER_BIBLE,
   CHARACTER_SPECS,
   type CharacterId,
+  DEFENSE_TOTAL_WAVES,
+  DEFENSE_TURRETS,
+  type DefenseHudSnapshot,
+  type DefenseTurretType,
   evaluateChallenges,
   formatTimeMs,
   type GameMode,
@@ -199,14 +209,39 @@ const INITIAL_BUBBLE_HUD: BubbleHudSnapshot = {
   callout: null,
 };
 
+const INITIAL_DEFENSE_HUD: DefenseHudSnapshot = {
+  phase: 'playing',
+  characterId: 'ryan',
+  wave: 1,
+  totalWaves: DEFENSE_TOTAL_WAVES,
+  waveActive: true,
+  nextWaveIn: 0,
+  enemiesRemaining: 0,
+  gold: 130,
+  lives: 12,
+  maxLives: 12,
+  kills: 0,
+  seedsEarned: 0,
+  bestWave: 0,
+  isNewRecord: false,
+  medal: 'none',
+  speedMultiplier: 1,
+  powerCharge: 55,
+  powerActive: false,
+  selectedPad: null,
+  muted: false,
+  callout: null,
+};
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GreenhouseGameEngine | null>(null);
   const advEngineRef = useRef<AdventureGameEngine | null>(null);
   const bubbleEngineRef = useRef<BubbleGameEngine | null>(null);
+  const defenseEngineRef = useRef<CanyonDefenseEngine | null>(null);
 
   const [saveSnapshot, setSaveSnapshot] = useState<SaveData>(() => loadSaveData());
-  const [activeExperience, setActiveExperience] = useState<'cover' | 'racing' | 'adventure' | 'bubbles'>('cover');
+  const [activeExperience, setActiveExperience] = useState<'cover' | 'racing' | 'adventure' | 'bubbles' | 'defense'>('cover');
   const [menuMode, setMenuMode] = useState<GameMode>('race');
   const [menuCharacter, setMenuCharacter] = useState<CharacterId>(() => loadSaveData().lastCharacter);
   const [menuVehicle, setMenuVehicle] = useState<VehicleId>(() => loadSaveData().lastVehicle);
@@ -219,6 +254,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [advHud, setAdvHud] = useState<AdventureHudSnapshot>(INITIAL_ADVENTURE_HUD);
   const [bubbleHud, setBubbleHud] = useState<BubbleHudSnapshot>(INITIAL_BUBBLE_HUD);
+  const [defenseHud, setDefenseHud] = useState<DefenseHudSnapshot>(INITIAL_DEFENSE_HUD);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [touchOverride, setTouchOverride] = useState<boolean | null>(null);
   const [showCardsModal, setShowCardsModal] = useState(false);
@@ -283,7 +319,10 @@ export default function App() {
       });
       engineRef.current = engine;
       engine.launchRace({
-        mode: menuMode === 'adventure' || menuMode === 'bubbles' ? 'race' : menuMode,
+        mode:
+          menuMode === 'adventure' || menuMode === 'bubbles' || menuMode === 'defense'
+            ? 'race'
+            : menuMode,
         trackId: menuTrack,
         vehicleId: menuVehicle,
         characterId: menuCharacter,
@@ -305,6 +344,17 @@ export default function App() {
       };
     }
 
+    if (activeExperience === 'defense') {
+      const def = new CanyonDefenseEngine(el, menuCharacter, (snap) => {
+        setDefenseHud(snap);
+      });
+      defenseEngineRef.current = def;
+      return () => {
+        def.dispose();
+        defenseEngineRef.current = null;
+      };
+    }
+
     const adv = new AdventureGameEngine(
       el,
       menuCharacter,
@@ -323,7 +373,10 @@ export default function App() {
 
   const currentBestKey =
     menuMode === 'adventure' ? `adventure_${menuStage}` : `${menuTrack}_${menuMode}`;
-  const savedBestTime = menuMode === 'bubbles' ? undefined : saveSnapshot.bestTimes[currentBestKey];
+  const savedBestTime =
+    menuMode === 'bubbles' || menuMode === 'defense'
+      ? undefined
+      : saveSnapshot.bestTimes[currentBestKey];
   const challenges = evaluateChallenges(saveSnapshot);
   const doneChallenges = challenges.filter((c) => c.done).length;
 
@@ -406,6 +459,14 @@ export default function App() {
         muted: saveSnapshot.muted,
       });
       setActiveExperience('bubbles');
+    } else if (menuMode === 'defense') {
+      setDefenseHud({
+        ...INITIAL_DEFENSE_HUD,
+        characterId: menuCharacter,
+        bestWave: saveSnapshot.bestDefenseWave,
+        muted: saveSnapshot.muted,
+      });
+      setActiveExperience('defense');
     } else {
       setHud({
         ...INITIAL_HUD,
@@ -601,25 +662,27 @@ export default function App() {
             }}
           >
             <div
-              className="mx-auto w-full max-w-[1060px] max-h-[52dvh] overflow-y-auto rounded-2xl border border-white/15 p-3 shadow-[0_14px_38px_rgba(0,0,0,0.45)] sm:p-3.5"
+              className="mx-auto w-full max-w-[1180px] max-h-[52dvh] overflow-y-auto rounded-2xl border border-white/15 p-3 shadow-[0_14px_38px_rgba(0,0,0,0.45)] sm:p-3.5"
               style={{ background: 'rgba(16, 25, 16, 0.92)' }}
             >
               {/* MOBILE / TABLET (< lg): ultra-compact grid, zero clipping */}
               <div className="flex flex-col gap-2.5 lg:hidden">
                 {/* Mode selector */}
-                <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/30 p-1">
-                  {(['race', 'time_trial', 'adventure', 'bubbles'] as GameMode[]).map((m) => (
+                <div className="grid grid-cols-5 gap-0.5 rounded-xl bg-black/30 p-1">
+                  {(['race', 'time_trial', 'adventure', 'bubbles', 'defense'] as GameMode[]).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setMenuMode(m)}
-                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      className={`rounded-lg py-1.5 text-[10px] font-semibold transition-colors whitespace-nowrap sm:text-[11px] ${
                         menuMode === m
                           ? m === 'adventure'
                             ? 'bg-[#1f8f45] text-white'
                             : m === 'bubbles'
                               ? 'bg-[#0284c7] text-white'
-                              : 'bg-[#2e482c] text-white'
+                              : m === 'defense'
+                                ? 'bg-[#b45309] text-white'
+                                : 'bg-[#2e482c] text-white'
                           : 'text-[#b9ccb4]'
                       }`}
                     >
@@ -628,8 +691,10 @@ export default function App() {
                         : m === 'time_trial'
                           ? 'Tempo'
                           : m === 'adventure'
-                            ? 'Aventura'
-                            : 'Bolhas'}
+                            ? 'Avent.'
+                            : m === 'bubbles'
+                              ? 'Bolhas'
+                              : 'Defesa'}
                     </button>
                   ))}
                 </div>
@@ -670,7 +735,21 @@ export default function App() {
                 </div>
 
                 {/* Vehicle & Track OR Adventure Stages OR Bubbles Preview */}
-                {menuMode === 'bubbles' ? (
+                {menuMode === 'defense' ? (
+                  <div className="flex flex-col items-center gap-1 rounded-xl border border-amber-300/25 bg-amber-950/35 px-3 py-2 text-center">
+                    <p className="text-[11px] font-semibold text-amber-200">
+                      Monte balistas, canhões e gelo para parar a horda no cânion!
+                    </p>
+                    <p className="text-[10px] text-[#cfe0cb]">
+                      Melhor onda:{' '}
+                      <span className="font-mono font-bold text-[#fde68a]">
+                        {saveSnapshot.bestDefenseWave}/{DEFENSE_TOTAL_WAVES}
+                      </span>
+                      {' · '}
+                      Toque nas bases para evoluir
+                    </p>
+                  </div>
+                ) : menuMode === 'bubbles' ? (
                   <div className="flex flex-col items-center gap-1 rounded-xl border border-sky-300/20 bg-sky-950/35 px-3 py-2 text-center">
                     <p className="text-[11px] font-semibold text-sky-200">
                       Estoure as bolhas coloridas subindo e deslize o dedo para combos!
@@ -834,7 +913,25 @@ export default function App() {
                 </div>
 
                 {/* Vehicle & Track OR Adventure Stages OR Bubbles Preview */}
-                {menuMode === 'bubbles' ? (
+                {menuMode === 'defense' ? (
+                  <div className="flex flex-1 flex-col items-center justify-center gap-0.5 px-3 text-center">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-amber-200">Defesa do Cânion</span>
+                      {(saveSnapshot.medals['defense'] ?? 'none') !== 'none' && (
+                        <Medal
+                          className="h-3.5 w-3.5"
+                          style={{ color: MEDAL_COLOR[saveSnapshot.medals['defense'] ?? 'none'] }}
+                        />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#d9e7d5]">
+                      Balistas vs. horda e gigantes · Melhor onda:{' '}
+                      <span className="font-mono font-bold text-[#fde68a]">
+                        {saveSnapshot.bestDefenseWave}/{DEFENSE_TOTAL_WAVES}
+                      </span>
+                    </p>
+                  </div>
+                ) : menuMode === 'bubbles' ? (
                   <div className="flex flex-1 flex-col items-center justify-center gap-0.5 px-3 text-center">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-sky-200">Bolhas da Estufa</span>
@@ -951,18 +1048,20 @@ export default function App() {
                 {/* Mode + Play */}
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="flex items-center gap-1 rounded-lg bg-black/30 p-1">
-                    {(['race', 'time_trial', 'adventure', 'bubbles'] as GameMode[]).map((m) => (
+                    {(['race', 'time_trial', 'adventure', 'bubbles', 'defense'] as GameMode[]).map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => setMenuMode(m)}
-                        className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                           menuMode === m
                             ? m === 'adventure'
                               ? 'bg-[#1f8f45] text-white'
                               : m === 'bubbles'
                                 ? 'bg-[#0284c7] text-white'
-                                : 'bg-[#2e482c] text-white'
+                                : m === 'defense'
+                                  ? 'bg-[#b45309] text-white'
+                                  : 'bg-[#2e482c] text-white'
                             : 'text-[#b9ccb4] hover:text-white'
                         }`}
                       >
@@ -972,7 +1071,9 @@ export default function App() {
                             ? 'Tempo'
                             : m === 'adventure'
                               ? 'Aventura'
-                              : 'Bolhas'}
+                              : m === 'bubbles'
+                                ? 'Bolhas'
+                                : 'Defesa'}
                       </button>
                     ))}
                   </div>
@@ -2385,6 +2486,398 @@ export default function App() {
         </div>
       )}
 
+      {/* ─── CANYON DEFENSE MODE HUD ─── */}
+      {activeExperience === 'defense' && defenseHud.phase === 'playing' && (
+        <div
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 sm:px-5"
+          style={{
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          {/* Top Bar */}
+          <div className="flex items-start justify-between gap-2">
+            <div
+              className="flex items-center gap-2 rounded-xl border border-amber-300/25 px-2.5 py-2 sm:gap-3 sm:px-3.5"
+              style={{ background: 'rgba(28, 18, 10, 0.86)' }}
+            >
+              <div className="flex flex-col leading-none">
+                <span className="text-[9px] font-medium text-amber-200/80">Onda</span>
+                <span className="font-mono text-sm font-extrabold tabular-nums text-white sm:text-base">
+                  {defenseHud.wave}/{defenseHud.totalWaves}
+                </span>
+              </div>
+              <div className="h-5 w-px bg-white/15" />
+              <div className="flex items-center gap-1">
+                <Shield className="h-3.5 w-3.5 text-[#ef4444]" />
+                <span className="font-mono text-sm font-bold tabular-nums text-white">
+                  {defenseHud.lives}
+                </span>
+              </div>
+              <div className="h-5 w-px bg-white/15" />
+              <div className="flex items-center gap-1">
+                <Coins className="h-4 w-4 text-[#fde047]" />
+                <span className="font-mono text-sm font-extrabold tabular-nums text-[#fde047] sm:text-base">
+                  {defenseHud.gold}
+                </span>
+              </div>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-1 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => defenseEngineRef.current?.toggleSpeed()}
+                aria-label="Alternar velocidade"
+                title="Velocidade"
+                className={`flex h-8 items-center gap-1 rounded-xl border px-2 text-xs font-bold sm:h-9 sm:px-2.5 ${
+                  defenseHud.speedMultiplier === 2
+                    ? 'border-[#facc15]/70 text-[#fde047]'
+                    : 'border-white/20 text-[#f5efe6]'
+                }`}
+                style={{ background: 'rgba(28, 18, 10, 0.86)' }}
+              >
+                <FastForward className="h-3.5 w-3.5" />
+                <span>{defenseHud.speedMultiplier}×</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
+                  isFullscreen ? 'border-[#facc15]/60 text-[#facc15]' : 'border-white/20 text-[#f5efe6]'
+                }`}
+                style={{ background: 'rgba(28, 18, 10, 0.86)' }}
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => defenseEngineRef.current?.toggleMute()}
+                aria-label={defenseHud.muted ? 'Ativar som' : 'Silenciar'}
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/20 text-[#f5efe6] sm:h-9 sm:w-9"
+                style={{ background: 'rgba(28, 18, 10, 0.86)' }}
+              >
+                {defenseHud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => defenseEngineRef.current?.setPaused(true)}
+                aria-label="Pausar"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/20 text-[#f5efe6] sm:h-9 sm:w-9"
+                style={{ background: 'rgba(28, 18, 10, 0.86)' }}
+              >
+                <Pause className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Center Callout */}
+          <div className="relative flex flex-col items-center justify-center">
+            {defenseHud.callout && (
+              <div
+                key={defenseHud.callout.id}
+                className="animate-callout absolute left-1/2 -top-16 whitespace-nowrap text-base font-extrabold tracking-tight drop-shadow-[0_3px_10px_rgba(0,0,0,0.8)] sm:text-2xl"
+                style={{
+                  fontFamily: 'var(--font-display)',
+                  color:
+                    defenseHud.callout.tone === 'gold'
+                      ? '#fde047'
+                      : defenseHud.callout.tone === 'green'
+                        ? '#4ade80'
+                        : defenseHud.callout.tone === 'red'
+                          ? '#fca5a5'
+                          : '#93c5fd',
+                }}
+              >
+                {defenseHud.callout.text}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Bar: Build/Upgrade panel when pad selected + Wave Rush + Hero Power */}
+          <div className="flex items-end justify-between gap-2">
+            <div className="pointer-events-auto min-w-0 flex-1">
+              {defenseHud.selectedPad ? (
+                defenseHud.selectedPad.turretType === null ? (
+                  <div
+                    className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-amber-300/35 p-1.5"
+                    style={{ background: 'rgba(24, 15, 9, 0.94)' }}
+                  >
+                    {(['ballista', 'mortar', 'frost'] as DefenseTurretType[]).map((tid) => {
+                      const spec = DEFENSE_TURRETS[tid];
+                      const affordable = defenseHud.gold >= spec.buildCost;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          onClick={() => defenseEngineRef.current?.buildOnSelected(tid)}
+                          className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            affordable
+                              ? 'border-white/25 bg-white/10 text-white active:scale-[0.97]'
+                              : 'border-white/10 bg-white/5 text-white/45'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ background: spec.color }}
+                          />
+                          <span className="leading-tight">
+                            <span className="block text-[11px] font-bold">{spec.shortName}</span>
+                            <span className="block font-mono text-[10px] text-[#fde047]">
+                              {spec.buildCost} ouro
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => defenseEngineRef.current?.clearSelection()}
+                      aria-label="Fechar painel"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-white/80"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300/35 px-3 py-2"
+                    style={{ background: 'rgba(24, 15, 9, 0.94)' }}
+                  >
+                    <div className="leading-tight">
+                      <div className="text-xs font-bold text-white">
+                        {DEFENSE_TURRETS[defenseHud.selectedPad.turretType].shortName} · Nv.
+                        {defenseHud.selectedPad.level}
+                      </div>
+                      <div className="text-[10px] text-amber-200/80">
+                        {DEFENSE_TURRETS[defenseHud.selectedPad.turretType].desc}
+                      </div>
+                    </div>
+                    {defenseHud.selectedPad.upgradeCost !== null ? (
+                      <button
+                        type="button"
+                        onClick={() => defenseEngineRef.current?.upgradeSelected()}
+                        className={`flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold ${
+                          defenseHud.gold >= defenseHud.selectedPad.upgradeCost
+                            ? 'bg-[#f59e0b] text-[#1a1608]'
+                            : 'bg-white/10 text-white/45'
+                        }`}
+                      >
+                        <TrendingUp className="h-3.5 w-3.5" />
+                        <span>Evoluir {defenseHud.selectedPad.upgradeCost}</span>
+                      </button>
+                    ) : (
+                      <span className="rounded-lg bg-amber-400/20 px-2 py-1 text-[10px] font-bold text-[#fde047]">
+                        Máx.
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => defenseEngineRef.current?.sellSelected()}
+                      className="flex h-9 items-center gap-1 rounded-xl border border-red-400/35 bg-red-950/50 px-2.5 text-[11px] font-semibold text-red-200"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>+{defenseHud.selectedPad.sellRefund}</span>
+                    </button>
+                  </div>
+                )
+              ) : !defenseHud.waveActive && defenseHud.wave < defenseHud.totalWaves ? (
+                <button
+                  type="button"
+                  onClick={() => defenseEngineRef.current?.callNextWaveNow()}
+                  className="flex h-10 items-center gap-1.5 rounded-xl bg-[#f59e0b] px-3.5 text-xs font-extrabold text-[#1a1608] shadow-[0_6px_16px_rgba(0,0,0,0.4)]"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>
+                    Onda {defenseHud.wave + 1} ({Math.ceil(defenseHud.nextWaveIn)}s) +15
+                  </span>
+                </button>
+              ) : (
+                <div
+                  className="inline-flex rounded-lg border border-white/15 px-2.5 py-1.5 text-[10px] font-medium text-[#f1e5d3] sm:text-[11px]"
+                  style={{ background: 'rgba(24, 15, 9, 0.78)' }}
+                >
+                  Toque em uma base de pedra para construir ou evoluir
+                </div>
+              )}
+            </div>
+
+            <TouchButton
+              onPressChange={(pressed) => {
+                if (pressed) defenseEngineRef.current?.activatePower();
+              }}
+              disabled={defenseHud.powerCharge < 100}
+              ariaLabel="Ativar poder"
+              hapticMs={14}
+              className={`pointer-events-auto flex h-14 min-w-[74px] shrink-0 flex-col items-center justify-center rounded-2xl border-2 px-3 text-center shadow-[0_6px_18px_rgba(0,0,0,0.42)] ${
+                defenseHud.powerActive
+                  ? 'border-[#fde047] text-[#1a1608]'
+                  : defenseHud.powerCharge >= 100
+                    ? 'border-[#facc15] text-white ring-2 ring-[#facc15]/60'
+                    : 'border-white/20 text-[#e4d5c0] opacity-85'
+              }`}
+              style={{
+                background: defenseHud.powerActive
+                  ? '#facc15'
+                  : defenseHud.powerCharge >= 100
+                    ? CHARACTER_SPECS[defenseHud.characterId].color
+                    : 'rgba(28, 18, 10, 0.88)',
+              }}
+            >
+              {defenseHud.characterId === 'ryan' ? (
+                <Search className="h-4 w-4" />
+              ) : (
+                <Pencil className="h-4 w-4" />
+              )}
+              <span className="mt-0.5 text-[10px] font-bold leading-none">
+                {defenseHud.characterId === 'ryan' ? 'Lupa' : 'Giz'}
+              </span>
+              <span className="font-mono text-[9px] tabular-nums opacity-90">
+                {defenseHud.powerActive
+                  ? 'Ativo!'
+                  : defenseHud.powerCharge >= 100
+                    ? 'Pronto!'
+                    : `${defenseHud.powerCharge}%`}
+              </span>
+            </TouchButton>
+          </div>
+        </div>
+      )}
+
+      {/* CANYON DEFENSE PAUSE OVERLAY */}
+      {activeExperience === 'defense' && defenseHud.phase === 'paused' && (
+        <div
+          className="absolute inset-0 z-20 flex items-center justify-center p-4"
+          style={{ background: 'rgba(10, 14, 8, 0.65)' }}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-[340px] overflow-y-auto rounded-2xl border border-amber-300/25 p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.48)] animate-fade-up"
+            style={{ background: 'rgba(26, 18, 12, 0.96)' }}
+          >
+            <h2
+              className="text-2xl font-bold text-white"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Defesa Pausada
+            </h2>
+            <p className="mt-1 text-xs text-amber-100/75">
+              Onda {defenseHud.wave}/{defenseHud.totalWaves} · {defenseHud.kills} derrotados ·{' '}
+              {defenseHud.gold} ouro
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => defenseEngineRef.current?.setPaused(false)}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Continuar
+              </button>
+              <button
+                type="button"
+                onClick={() => defenseEngineRef.current?.restart()}
+                className="h-10 rounded-xl border border-white/15 bg-white/5 text-sm font-semibold text-white hover:bg-white/10"
+              >
+                Reiniciar batalha
+              </button>
+              <button
+                type="button"
+                onClick={returnToCover}
+                className="h-10 rounded-xl text-sm font-medium text-amber-100/75 hover:text-white"
+              >
+                Voltar à capa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CANYON DEFENSE VICTORY / GAMEOVER OVERLAY */}
+      {activeExperience === 'defense' &&
+        (defenseHud.phase === 'victory' || defenseHud.phase === 'gameover') && (
+          <div
+            className="absolute inset-0 z-20 flex items-center justify-center p-4"
+            style={{ background: 'rgba(10, 12, 8, 0.72)' }}
+          >
+            <div
+              className="max-h-[92dvh] w-full max-w-[420px] overflow-y-auto rounded-2xl border border-amber-300/30 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.55)] animate-fade-up sm:p-6"
+              style={{ background: 'rgba(26, 18, 12, 0.97)' }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-amber-200/80">
+                    Defesa do Cânion
+                    {defenseHud.isNewRecord ? ' · Novo recorde!' : ''}
+                  </p>
+                  <h2
+                    className="mt-1 text-2xl font-extrabold text-white sm:text-3xl"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {defenseHud.phase === 'victory'
+                      ? 'Cânion Protegido!'
+                      : `Onda ${defenseHud.wave}`}
+                  </h2>
+                  {defenseHud.medal !== 'none' && (
+                    <span
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-bold"
+                      style={{ color: MEDAL_COLOR[defenseHud.medal] }}
+                    >
+                      <Medal className="h-3.5 w-3.5" />
+                      Medalha de {MEDAL_LABEL[defenseHud.medal]}
+                    </span>
+                  )}
+                </div>
+                <Trophy
+                  className={`h-9 w-9 shrink-0 ${
+                    defenseHud.phase === 'victory' || defenseHud.medal !== 'none'
+                      ? 'text-[#facc15]'
+                      : 'text-[#9a8670]'
+                  }`}
+                />
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 border-y border-white/10 py-3 text-center">
+                <div>
+                  <div className="text-[11px] text-amber-100/70">Recorde</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white sm:text-base">
+                    Onda {defenseHud.bestWave}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-amber-100/70">Derrotados</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#fde68a] sm:text-base">
+                    {defenseHud.kills}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-amber-100/70">Sementes</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#4ade80] sm:text-base">
+                    +{defenseHud.seedsEarned}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => defenseEngineRef.current?.restart()}
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#f59e0b] text-sm font-bold text-[#1a1608] hover:bg-[#fbbf24]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Jogar novamente
+                </button>
+                <button
+                  type="button"
+                  onClick={returnToCover}
+                  className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white hover:bg-white/10"
+                >
+                  Capa
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* CHARACTERS GALLERY MODAL */}
       {showCardsModal && (
         <div
@@ -2654,6 +3147,21 @@ export default function App() {
                   return (
                     <div className="flex items-center justify-between gap-1.5 rounded-lg border border-sky-300/20 bg-sky-950/30 px-2.5 py-1.5">
                       <span className="truncate text-[#e6efe2]">Bolhas</span>
+                      <span
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold"
+                        style={{ color: MEDAL_COLOR[best] }}
+                      >
+                        <Medal className="h-3 w-3" />
+                        {best === 'none' ? '—' : MEDAL_LABEL[best]}
+                      </span>
+                    </div>
+                  );
+                })()}
+                {(() => {
+                  const best = saveSnapshot.medals['defense'] ?? 'none';
+                  return (
+                    <div className="flex items-center justify-between gap-1.5 rounded-lg border border-amber-300/25 bg-amber-950/30 px-2.5 py-1.5">
+                      <span className="truncate text-[#e6efe2]">Defesa</span>
                       <span
                         className="inline-flex shrink-0 items-center gap-1 font-semibold"
                         style={{ color: MEDAL_COLOR[best] }}
